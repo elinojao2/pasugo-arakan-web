@@ -226,6 +226,12 @@
 .bubble .who{font-size:10.5px;font-weight:700;color:var(--gray-600);margin-bottom:2px;} .bubble .when{font-size:10px;color:var(--gray-400);margin-top:3px;}
 .stars{display:flex;gap:4px;margin:6px 0 10px;} .star{font-size:30px;line-height:1;cursor:pointer;color:var(--gray-200);user-select:none;} .star.on{color:#F59E0B;}
 .help-row{display:flex;align-items:center;gap:12px;cursor:pointer;}
+.product-card .thumb{position:relative;}
+.fav-btn{position:absolute;top:10px;right:10px;width:38px;height:38px;border-radius:50%;border:none;background:rgba(255,255,255,.96);box-shadow:0 2px 8px rgba(16,24,40,.18);font-size:20px;line-height:1;color:#98A2B3;cursor:pointer;z-index:3;padding:0;display:flex;align-items:center;justify-content:center;}
+.fav-btn.on{color:#EF4444;} .fav-btn.sm{width:30px;height:30px;font-size:16px;top:6px;right:6px;}
+.addr-card{display:flex;gap:12px;align-items:flex-start;}
+.addr-card .badge{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:20px;background:var(--green-tint);color:var(--green-dark);font-size:10px;font-weight:700;}
+.addr-card .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;}
 </style>
 </head>
 <body>
@@ -605,6 +611,21 @@
     <div class="view" id="view-profile">
       <h2 class="section-title">Profile</h2>
       <div class="card" id="profile-card"></div>
+      <div class="card help-row" onclick="navigate('editprofile')">
+        <span class="material-symbols-rounded" style="color:var(--green-dark)">edit</span>
+        <div style="flex:1;font-weight:600;font-size:13px">Edit profile</div>
+        <span class="material-symbols-rounded" style="color:var(--gray-400)">chevron_right</span>
+      </div>
+      <div class="card help-row" onclick="navigate('addresses')">
+        <span class="material-symbols-rounded" style="color:var(--green-dark)">location_on</span>
+        <div style="flex:1;font-weight:600;font-size:13px">Saved addresses</div>
+        <span class="material-symbols-rounded" style="color:var(--gray-400)">chevron_right</span>
+      </div>
+      <div class="card help-row" onclick="navigate('favorites')">
+        <span class="material-symbols-rounded" style="color:var(--green-dark)">favorite</span>
+        <div style="flex:1;font-weight:600;font-size:13px">Favorites</div>
+        <span class="material-symbols-rounded" style="color:var(--gray-400)">chevron_right</span>
+      </div>
       <div class="card" style="cursor:pointer" onclick="navigate('wallet');loadWallet()">
         <div style="display:flex;align-items:center;gap:10px">
           <span class="material-symbols-rounded" style="color:var(--green-dark)">account_balance_wallet</span>
@@ -625,6 +646,44 @@
       <div class="card">
         <button class="btn btn-danger" onclick="logout()">Log out</button>
       </div>
+    </div>
+
+    <!-- ---------------- EDIT PROFILE ---------------- -->
+    <div class="view" id="view-editprofile">
+      <button class="btn btn-ghost btn-sm" onclick="navigate('profile')" style="margin-bottom:14px">
+        <span class="material-symbols-rounded" style="font-size:16px">arrow_back</span> Back
+      </button>
+      <h2 class="section-title">Edit profile</h2>
+      <div class="card" style="max-width:520px">
+        <div class="field"><label>Full name</label><input id="ep-name" maxlength="100"></div>
+        <div class="field"><label>Email</label><input id="ep-email" disabled style="background:var(--gray-100)"></div>
+        <div class="field"><label>Mobile number</label><input id="ep-mobile" placeholder="09XXXXXXXXX"></div>
+        <p style="font-size:11.5px;color:var(--gray-600);margin:-6px 0 14px;line-height:1.5">If you change your mobile number, we will text you a code to verify the new one.</p>
+        <button class="btn btn-primary" id="ep-save" onclick="saveProfile()">Save changes</button>
+      </div>
+    </div>
+
+    <!-- ---------------- SAVED ADDRESSES ---------------- -->
+    <div class="view" id="view-addresses">
+      <button class="btn btn-ghost btn-sm" onclick="navigate('profile')" style="margin-bottom:14px">
+        <span class="material-symbols-rounded" style="font-size:16px">arrow_back</span> Back
+      </button>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+        <h2 class="section-title" style="margin:0">Saved addresses</h2>
+        <button class="btn btn-primary btn-sm" onclick="openAddAddress()"><span class="material-symbols-rounded" style="font-size:16px">add</span> Add address</button>
+      </div>
+      <div id="addresses-list"></div>
+    </div>
+
+    <!-- ---------------- FAVORITES ---------------- -->
+    <div class="view" id="view-favorites">
+      <button class="btn btn-ghost btn-sm" onclick="navigate('profile')" style="margin-bottom:14px">
+        <span class="material-symbols-rounded" style="font-size:16px">arrow_back</span> Back
+      </button>
+      <h2 class="section-title">Favorite stores</h2>
+      <div class="store-grid" id="fav-stores-grid"></div>
+      <h2 class="section-title">Favorite products</h2>
+      <div class="product-grid" id="fav-products-grid" style="margin-top:0"></div>
     </div>
 
     <!-- ---------------- NOTIFICATIONS ---------------- -->
@@ -783,7 +842,7 @@
 <!-- ================= ADD ADDRESS MODAL ================= -->
 <div class="modal-backdrop" id="modal-address" style="position:fixed;inset:0;background:rgba(17,24,39,.5);display:none;align-items:center;justify-content:center;z-index:150">
   <div style="background:#fff;border-radius:16px;padding:24px;width:460px;max-width:92vw;max-height:88vh;overflow-y:auto">
-    <h3 style="margin:0 0 14px">Add delivery address</h3>
+    <h3 style="margin:0 0 14px" id="addr-title">Add delivery address</h3>
     <div id="address-map" style="height:220px;border-radius:12px;margin-bottom:14px;background:var(--gray-100)"></div>
     <div class="field"><label>Label</label><input id="addr-label" placeholder="Home, Work, etc."></div>
     <div class="field"><label>Recipient name</label><input id="addr-recipient"></div>
@@ -791,6 +850,8 @@
     <div class="field" style="position:relative"><label>Barangay</label><input id="addr-barangay" placeholder="Type or choose your barangay" autocomplete="off"><div class="sg-list" id="addr-brgy-sg"></div>
       <div id="addr-brgy-hint" style="font-size:11.5px;color:var(--gray-600);margin-top:5px">Choose your barangay from the list and we'll place the pin there. Then drag the pin to your exact spot.</div></div>
     <div class="field" style="position:relative"><label>Street / landmark</label><input id="addr-street" placeholder="e.g. near the church, sitio, house no." autocomplete="off"><div class="sg-list" id="addr-street-sg"></div></div>
+    <div class="field"><label>Landmark (optional)</label><input id="addr-landmark" placeholder="e.g. beside the blue gate"></div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="checkbox" id="addr-default" style="accent-color:var(--green)"> Make this my default address</label>
     <div style="display:flex;gap:10px;margin-top:16px">
       <button class="btn btn-ghost" onclick="closeAddAddress()" style="flex:1">Cancel</button>
       <button class="btn btn-primary" onclick="saveNewAddress()" style="flex:1">Save address</button>
@@ -821,6 +882,9 @@ let CUR_TICKET_ID = null;
 let TICKET_ORDER = null;
 let NOTIFS = [];
 let REVIEW_FOR = null;
+let FAVS = [];
+let FAVS_LOADED = false;
+let ADDR_EDIT_ID = null;
 let RV = { store: 0, rider: 0 };
 let TRACK_MAP = null;
 let ADDR_MAP = null;
@@ -1076,7 +1140,7 @@ async function doResetPasswordSubmit() {
 // or sign-up is only asked for when they do something personal (checkout,
 // Pasugo services, orders, profile, wallet).
 let AFTER_LOGIN = null; // action to run once the visitor has signed in
-const GUEST_PROTECTED_VIEWS = ["checkout", "tracking", "booking", "wallet", "orders", "profile", "notifications", "support", "ticket"];
+const GUEST_PROTECTED_VIEWS = ["checkout", "tracking", "booking", "wallet", "orders", "profile", "notifications", "support", "ticket", "editprofile", "addresses", "favorites"];
 
 function isLoggedIn() { return !!(TOKEN && ME); }
 
@@ -1087,7 +1151,7 @@ function setAuthUi() {
   if (loggedIn) av.textContent = (ME.full_name || "U").charAt(0).toUpperCase();
   av.style.display = loggedIn ? "" : "none";
   const bell = document.getElementById("topbar-bell"); if (bell) bell.style.display = loggedIn ? "" : "none";
-  if (loggedIn) refreshUnread();
+  if (loggedIn) { refreshUnread(); loadFavorites(); }
   si.style.display = loggedIn ? "none" : "";
 }
 
@@ -1139,7 +1203,7 @@ async function enterApp() {
   navigate("home");
 }
 function logout() {
-  TOKEN = null; ME = null; CART = []; CART_STORE = null; AFTER_LOGIN = null;
+  TOKEN = null; ME = null; CART = []; CART_STORE = null; AFTER_LOGIN = null; FAVS = []; FAVS_LOADED = false;
   localStorage.removeItem("pasugo_customer_token");
   updateCartBadge();
   document.getElementById("auth-step-credentials").style.display = "block";
@@ -1294,6 +1358,9 @@ function navigate(view, fromPop) {
   document.getElementById("view-" + view).classList.add("active");
   if (TRACK_TIMER && view !== "tracking") { clearInterval(TRACK_TIMER); TRACK_TIMER = null; }
   if (TICKET_TIMER && view !== "ticket") { clearInterval(TICKET_TIMER); TICKET_TIMER = null; }
+  if (view === "editprofile") fillEditProfile();
+  if (view === "addresses") loadAddressesPage();
+  if (view === "favorites") loadFavorites().then(renderFavoritesPage);
   if (view === "notifications") loadNotifications();
   if (view === "support") loadTickets();
   if (view === "orders") loadOrders();
@@ -1423,6 +1490,7 @@ async function openStore(id) {
     CURRENT_STORE = store;
     document.getElementById("store-hero").innerHTML = `
       ${store.cover_photo_url ? `<img src="${store.cover_photo_url}">` : ""}
+      <button class="fav-btn ${favFor("store", store.id) ? "on" : ""}" id="fav-store-btn" onclick="toggleFav('store',${store.id},event)" title="Favorite">${heartHtml(!!favFor("store", store.id))}</button>
       <div class="info">
         <img src="${store.logo_url || '../assets/favicon.png'}" onerror="this.src='../assets/favicon.png'">
         <div>
@@ -1444,7 +1512,7 @@ function renderProducts(products) {
     const inCart = CART.find(c => c.product.id === p.id);
     return `
     <div class="product-card">
-      <div class="thumb">${p.images && p.images[0] ? `<img src="${p.images[0]}" onerror="this.style.display='none'">` : ""}</div>
+      <div class="thumb">${p.images && p.images[0] ? `<img src="${p.images[0]}" onerror="this.style.display='none'">` : ""}<button class="fav-btn sm ${favFor("product", p.id) ? "on" : ""}" onclick="toggleFav('product',${p.id},event)" title="Favorite">${heartHtml(!!favFor("product", p.id))}</button></div>
       <div class="body">
         <div class="name">${escapeHtml(p.name)}</div>
         <div class="price">${money(p.price)}</div>
@@ -1672,19 +1740,26 @@ function initAddressSuggest() {
   si.addEventListener("blur", () => setTimeout(() => hideSg(sl), 200));
 }
 document.addEventListener("DOMContentLoaded", initAddressSuggest);
-function openAddAddress() {
+function openAddAddress(addr) {
+  ADDR_EDIT_ID = addr && addr.id ? addr.id : null;
+  document.getElementById("addr-title").textContent = ADDR_EDIT_ID ? "Edit address" : "Add delivery address";
+  const set = (id, v) => { document.getElementById(id).value = v || ""; };
+  set("addr-label", addr && addr.label); set("addr-recipient", addr && addr.recipient_name); set("addr-contact", addr && addr.contact_number);
+  set("addr-barangay", addr && addr.barangay); set("addr-street", addr && addr.street); set("addr-landmark", addr && addr.landmark);
+  document.getElementById("addr-default").checked = !!(addr && addr.is_default);
   ovlOpen("addr", () => closeAddAddress(true));
   document.getElementById("modal-address").style.display = "flex";
   setTimeout(() => {
-    ADDR_TOUCHED = USER_LAT != null;                 // device location counts as a real position
-    const center = USER_LAT != null ? { lat: USER_LAT, lng: USER_LNG } : ARAKAN_FALLBACK;
-    ADDR_MAP = new google.maps.Map(document.getElementById("address-map"), { center, zoom: USER_LAT != null ? 16 : 13, gestureHandling: "greedy" });
+    const has = !!(addr && addr.lat != null && addr.lng != null);
+    ADDR_TOUCHED = has || USER_LAT != null;          // an existing pin or the device location counts as a real position
+    const center = has ? { lat: addr.lat, lng: addr.lng } : (USER_LAT != null ? { lat: USER_LAT, lng: USER_LNG } : ARAKAN_FALLBACK);
+    ADDR_MAP = new google.maps.Map(document.getElementById("address-map"), { center, zoom: (has || USER_LAT != null) ? 16 : 13, gestureHandling: "greedy" });
     ADDR_MARKER = new google.maps.Marker({ position: center, map: ADDR_MAP, draggable: true });
     ADDR_MAP.addListener("click", e => { ADDR_MARKER.setPosition(e.latLng); ADDR_TOUCHED = true; });
     if (ADDR_MARKER.addListener) ADDR_MARKER.addListener("dragend", () => { ADDR_TOUCHED = true; });
   }, 50);
 }
-function closeAddAddress(fromPop) { if (!fromPop) ovlClosed("addr"); document.getElementById("modal-address").style.display = "none"; }
+function closeAddAddress(fromPop) { if (!fromPop) ovlClosed("addr"); ADDR_EDIT_ID = null; document.getElementById("modal-address").style.display = "none"; }
 
 async function saveNewAddress() {
   if (!ADDR_MARKER) { showToast("Pin a location on the map.", true); return; }
@@ -1695,16 +1770,33 @@ async function saveNewAddress() {
     if (!ADDR_TOUCHED) { showToast("Please choose your barangay from the list or pin your location on the map, so the delivery fee is accurate.", true); return; }
   }
   const pos = ADDR_MARKER.getPosition();
+  const payload = {
+    label: document.getElementById("addr-label").value.trim() || "Address",
+    recipient_name: document.getElementById("addr-recipient").value.trim(),
+    contact_number: document.getElementById("addr-contact").value.trim(),
+    barangay: document.getElementById("addr-barangay").value.trim(),
+    street: document.getElementById("addr-street").value.trim(),
+    landmark: document.getElementById("addr-landmark").value.trim() || null,
+    is_default: document.getElementById("addr-default").checked,
+    lat: pos.lat(), lng: pos.lng(),
+  };
   try {
-    const address = await api("/api/customer/addresses", { method: "POST", body: JSON.stringify({
-      label: document.getElementById("addr-label").value.trim() || "Address",
-      recipient_name: document.getElementById("addr-recipient").value.trim(),
-      contact_number: document.getElementById("addr-contact").value.trim(),
-      barangay: document.getElementById("addr-barangay").value.trim(),
-      street: document.getElementById("addr-street").value.trim(),
-      lat: pos.lat(), lng: pos.lng(),
-    })});
+    if (ADDR_EDIT_ID) {
+      await api(`/api/customer/addresses/${ADDR_EDIT_ID}`, { method: "PUT", body: JSON.stringify(payload) });
+      closeAddAddress();
+      showToast("Address updated");
+      await loadAddressesPage();
+      return;
+    }
+    const address = await api("/api/customer/addresses", { method: "POST", body: JSON.stringify(payload) });
+    if (payload.is_default) ADDRESSES.forEach(a => a.is_default = false);
     ADDRESSES.push(address);
+    if (document.getElementById("view-addresses").classList.contains("active")) {
+      closeAddAddress();
+      showToast("Address saved");
+      await loadAddressesPage();
+      return;
+    }
     if (document.getElementById("view-booking").classList.contains("active")) {
       BK_ADDRESS = address;
       renderBookingAddresses();
@@ -2533,6 +2625,119 @@ async function submitReview(orderId) {
     showToast("Thank you for your rating!");
     REVIEW_FOR = null; loadTrackingOrder(false);
   } catch (e) { showToast(e.message, true); btn.disabled = false; }
+}
+
+// ============================================================ PATCH 3 ==
+// ---- Saved addresses ----
+function addrLine(a) { return [a.street, a.barangay].filter(Boolean).join(", ") || "No street details"; }
+function renderAddressesPage() {
+  const el = document.getElementById("addresses-list");
+  el.innerHTML = ADDRESSES.length ? ADDRESSES.slice().sort((a, b) => (b.is_default ? 1 : 0) - (a.is_default ? 1 : 0) || b.id - a.id).map(a => `
+    <div class="card addr-card">
+      <span class="material-symbols-rounded" style="color:var(--green-dark);margin-top:2px">location_on</span>
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:700;font-size:13.5px">${escapeHtml(a.label || "Address")}${a.is_default ? '<span class="badge">Default</span>' : ""}</div>
+        <div style="font-size:12px;color:var(--gray-600)">${escapeHtml(addrLine(a))}</div>
+        ${a.landmark ? `<div style="font-size:11.5px;color:var(--gray-600)">Landmark: ${escapeHtml(a.landmark)}</div>` : ""}
+        ${a.recipient_name || a.contact_number ? `<div style="font-size:11.5px;color:var(--gray-600)">${escapeHtml([a.recipient_name, a.contact_number].filter(Boolean).join(" · "))}</div>` : ""}
+        <div class="acts">
+          <button class="btn btn-outline btn-sm" onclick="editAddress(${a.id})">Edit</button>
+          ${a.is_default ? "" : `<button class="btn btn-ghost btn-sm" onclick="setDefaultAddress(${a.id})">Set as default</button>`}
+          <button class="btn btn-danger btn-sm" onclick="deleteAddress(${a.id})">Delete</button>
+        </div>
+      </div>
+    </div>`).join("") : `<div class="empty-state"><span class="material-symbols-rounded">location_off</span><div>No saved addresses yet. Tap "Add address".</div></div>`;
+}
+async function loadAddressesPage() {
+  const el = document.getElementById("addresses-list");
+  if (!ADDRESSES.length) el.innerHTML = `<div class="skeleton" style="height:90px;margin-bottom:10px"></div>`.repeat(2);
+  try {
+    ADDRESSES = await api("/api/customer/addresses");
+    if (SELECTED_ADDRESS) SELECTED_ADDRESS = ADDRESSES.find(a => a.id === SELECTED_ADDRESS.id) || null;
+    if (BK_ADDRESS) BK_ADDRESS = ADDRESSES.find(a => a.id === BK_ADDRESS.id) || null;
+    renderAddressesPage();
+  } catch (e) { showToast(e.message, true); }
+}
+function editAddress(id) { const a = ADDRESSES.find(x => x.id === id); if (a) openAddAddress(a); }
+async function setDefaultAddress(id) {
+  try { await api(`/api/customer/addresses/${id}`, { method: "PUT", body: JSON.stringify({ is_default: true }) }); showToast("Default address updated"); await loadAddressesPage(); }
+  catch (e) { showToast(e.message, true); }
+}
+async function deleteAddress(id) {
+  if (!confirm("Delete this address?")) return;
+  try { await api(`/api/customer/addresses/${id}`, { method: "DELETE" }); showToast("Address deleted"); await loadAddressesPage(); }
+  catch (e) { showToast(e.message, true); }
+}
+
+// ---- Edit profile ----
+function fillEditProfile() {
+  document.getElementById("ep-name").value = (ME && ME.full_name) || "";
+  document.getElementById("ep-email").value = (ME && ME.email) || "No email on file";
+  document.getElementById("ep-mobile").value = (ME && ME.mobile_number) || "";
+}
+async function saveProfile() {
+  const name = document.getElementById("ep-name").value.trim();
+  const mobile = document.getElementById("ep-mobile").value.trim();
+  if (!name) { showToast("Enter your name.", true); return; }
+  const body = { full_name: name };
+  if (mobile && mobile !== ((ME && ME.mobile_number) || "")) body.mobile_number = mobile;
+  const btn = document.getElementById("ep-save"); btn.disabled = true;
+  try {
+    const r = await api("/api/customer/profile", { method: "PUT", body: JSON.stringify(body) });
+    ME = { ...ME, ...r }; setAuthUi();
+    if (r.otp_sent) {
+      PENDING_MOBILE = mobile;
+      document.getElementById("app").classList.remove("active");
+      document.getElementById("auth-screen").style.display = "flex";
+      document.getElementById("auth-step-credentials").style.display = "none";
+      showOtpStep(true);
+    } else { showToast("Profile saved"); navigate("profile"); }
+  } catch (e) { showToast(e.message, true); }
+  finally { btn.disabled = false; }
+}
+
+// ---- Favorites ----
+function favFor(kind, id) { return FAVS.find(f => kind === "store" ? (f.store && f.store.id === id) : (f.product && f.product.id === id)); }
+function heartHtml(on) { return on ? "&#9829;" : "&#9825;"; }
+async function loadFavorites() {
+  if (!isLoggedIn()) { FAVS = []; FAVS_LOADED = false; return; }
+  try { FAVS = await api("/api/customer/favorites"); FAVS_LOADED = true; } catch (e) {}
+  updateFavUi();
+}
+function updateFavUi() {
+  const sb = document.getElementById("fav-store-btn");
+  if (sb && CURRENT_STORE) { const on = !!favFor("store", CURRENT_STORE.id); sb.classList.toggle("on", on); sb.innerHTML = heartHtml(on); }
+  if (CUR_VIEW === "store" && CURRENT_STORE && _lastRenderedProducts.length) renderProducts(_lastRenderedProducts);
+  if (CUR_VIEW === "favorites") renderFavoritesPage();
+}
+async function toggleFav(kind, id, ev) {
+  if (ev) ev.stopPropagation();
+  if (!requireLogin(() => toggleFav(kind, id))) return;
+  if (!FAVS_LOADED) await loadFavorites();
+  const existing = favFor(kind, id);
+  try {
+    if (existing) {
+      await api(`/api/customer/favorites/${existing.id}`, { method: "DELETE" });
+      FAVS = FAVS.filter(f => f.id !== existing.id);
+      showToast("Removed from favorites");
+    } else {
+      await api("/api/customer/favorites", { method: "POST", body: JSON.stringify(kind === "store" ? { store_id: id } : { product_id: id }) });
+      await loadFavorites();
+      showToast("Added to favorites");
+    }
+  } catch (e) { showToast(e.message, true); }
+  updateFavUi();
+}
+function renderFavoritesPage() {
+  const stores = FAVS.filter(f => f.store).map(f => f.store);
+  renderStoreGrid("fav-stores-grid", stores, "No favorite stores yet. Tap the heart on a store page.");
+  const prods = FAVS.filter(f => f.product).map(f => f.product);
+  document.getElementById("fav-products-grid").innerHTML = prods.length ? prods.map(p => `
+    <div class="product-card" style="cursor:pointer" onclick="openStore(${p.store_id})">
+      <div class="thumb">${p.images && p.images[0] ? `<img src="${p.images[0]}" onerror="this.style.display='none'">` : ""}
+        <button class="fav-btn sm on" onclick="toggleFav('product',${p.id},event)">${heartHtml(true)}</button></div>
+      <div class="body"><div class="name">${escapeHtml(p.name)}</div><div class="price">${money(p.price)}</div></div>
+    </div>`).join("") : `<div class="empty-state" style="grid-column:1/-1"><span class="material-symbols-rounded">favorite</span><div>No favorite products yet. Tap the heart on a product.</div></div>`;
 }
 
 // ============================================================= WALLET ==
