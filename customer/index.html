@@ -447,7 +447,17 @@
       <h2 class="section-title">Checkout</h2>
       <div class="checkout-grid">
         <div>
-          <div class="card">
+          <div class="card" id="guest-card" style="display:none">
+            <div style="font-weight:700;font-size:13.5px;margin-bottom:4px">Your details</div>
+            <p style="font-size:11.5px;color:var(--gray-600);margin:0 0 12px;line-height:1.5">No account needed. We will text a code to your phone to confirm your order.</p>
+            <div class="field"><label>Full name</label><input id="guest-name" maxlength="100" placeholder="Juan Dela Cruz"></div>
+            <div class="field"><label>Mobile number</label><input id="guest-mobile" inputmode="tel" placeholder="09XXXXXXXXX"></div>
+            <div style="font-weight:600;font-size:12px;margin-bottom:6px">Delivery location</div>
+            <div id="guest-loc" style="font-size:12px;color:var(--gray-600);margin-bottom:8px">No location yet. Pin where we should deliver.</div>
+            <button class="btn btn-outline btn-sm" onclick="openGuestLocation()"><span class="material-symbols-rounded" style="font-size:15px">my_location</span> <span id="guest-loc-btn">Set my exact location</span></button>
+            <div style="text-align:center;margin-top:14px"><a onclick="closeCart();requireLogin(goToCheckout)" style="font-size:12px;color:var(--green-dark);font-weight:600;cursor:pointer">Already have an account? Sign in</a></div>
+          </div>
+          <div class="card" id="addr-card">
             <div style="font-weight:700;font-size:13.5px;margin-bottom:10px">Delivery address</div>
             <div id="checkout-addresses"></div>
             <button class="btn btn-ghost btn-sm" onclick="openAddAddress()" style="margin-top:8px">
@@ -870,6 +880,21 @@
 .sg-empty{padding:12px;font-size:12px;color:#667085}
 </style>
 
+<!-- ================= GUEST OTP MODAL ================= -->
+<div class="modal-backdrop" id="modal-guestotp" style="position:fixed;inset:0;background:rgba(17,24,39,.5);display:none;align-items:center;justify-content:center;z-index:160">
+  <div style="background:#fff;border-radius:16px;padding:24px;width:380px;max-width:92vw">
+    <h3 style="margin:0 0 6px">Confirm your order</h3>
+    <p class="hint" id="gotp-hint" style="font-size:12.5px;color:var(--gray-600);line-height:1.5;margin:0 0 14px"></p>
+    <div class="field"><label>6-digit code</label><input id="gotp-code" maxlength="6" inputmode="numeric" placeholder="000000" style="letter-spacing:4px;font-size:18px;text-align:center" onkeydown="if(event.key==='Enter')verifyGuestOtp()"></div>
+    <button class="btn btn-primary" id="gotp-btn" style="width:100%" onclick="verifyGuestOtp()">Verify and place order</button>
+    <div style="display:flex;justify-content:space-between;margin-top:12px;font-size:12px">
+      <a onclick="resendGuestOtp()" id="gotp-resend" style="color:var(--green-dark);font-weight:600;cursor:pointer">Resend code</a>
+      <a onclick="closeGuestOtp()" style="color:var(--gray-600);cursor:pointer">Cancel</a>
+    </div>
+    <div id="gotp-error" style="color:var(--red);font-size:12px;margin-top:8px;min-height:16px"></div>
+  </div>
+</div>
+
 <!-- ================= PRODUCT DETAIL MODAL ================= -->
 <div class="modal-backdrop" id="modal-product" style="position:fixed;inset:0;background:rgba(17,24,39,.5);display:none;align-items:center;justify-content:center;z-index:150" onclick="if(event.target===this)closeProduct()">
   <div style="background:#fff;border-radius:16px;width:440px;max-width:94vw;max-height:90vh;overflow-y:auto" id="product-modal-body"></div>
@@ -918,6 +943,8 @@ let CUR_TICKET_ID = null;
 let TICKET_ORDER = null;
 let NOTIFS = [];
 let REVIEW_FOR = null;
+let GUEST_ADDR = null;
+let GUEST_TIMER = null;
 let FAVS = [];
 let FAVS_LOADED = false;
 let ADDR_EDIT_ID = null;
@@ -1178,7 +1205,7 @@ async function doResetPasswordSubmit() {
 // or sign-up is only asked for when they do something personal (checkout,
 // Pasugo services, orders, profile, wallet).
 let AFTER_LOGIN = null; // action to run once the visitor has signed in
-const GUEST_PROTECTED_VIEWS = ["checkout", "tracking", "booking", "wallet", "orders", "profile", "notifications", "support", "ticket", "editprofile", "addresses", "favorites"];
+const GUEST_PROTECTED_VIEWS = ["tracking", "booking", "wallet", "orders", "profile", "notifications", "support", "ticket", "editprofile", "addresses", "favorites"];
 
 function isLoggedIn() { return !!(TOKEN && ME); }
 
@@ -1241,7 +1268,7 @@ async function enterApp() {
   navigate("home");
 }
 function logout() {
-  TOKEN = null; ME = null; CART = []; CART_STORE = null; AFTER_LOGIN = null; FAVS = []; FAVS_LOADED = false;
+  TOKEN = null; ME = null; CART = []; CART_STORE = null; AFTER_LOGIN = null; FAVS = []; FAVS_LOADED = false; GUEST_ADDR = null; GUEST_PENDING = null;
   localStorage.removeItem("pasugo_customer_token");
   updateCartBadge();
   document.getElementById("auth-step-credentials").style.display = "block";
@@ -1768,11 +1795,13 @@ function renderCartDrawer() {
 
 async function goToCheckout() {
   if (CART.length === 0) return;
-  if (!isLoggedIn()) { closeCart(); requireLogin(goToCheckout); return; }
   closeCart();
   navigate("checkout");
   CURRENT_QUOTE = null;
   renderCheckoutItems();
+  if (!isLoggedIn()) { setupGuestCheckout(); renderCheckoutPayment(); return; }
+  document.getElementById("guest-card").style.display = "none";
+  document.getElementById("addr-card").style.display = "";
   await loadCheckoutAddresses();
   renderCheckoutPayment();
 }
@@ -1819,6 +1848,7 @@ function renderCheckoutPayment() {
     { value: "maya", label: "Maya", icon: "credit_card" },
     { value: "wallet", label: "Pasugo Wallet", icon: "wallet" },
   ];
+  if (!isLoggedIn()) { PAYMENT_METHOD = "cod"; methods.splice(1); }
   document.getElementById("checkout-payment").innerHTML = methods.map(m => `
     <div class="radio-row" onclick="selectPayment('${m.value}')">
       <input type="radio" name="pm" ${PAYMENT_METHOD === m.value ? "checked" : ""} style="accent-color:var(--green)">
@@ -1851,6 +1881,7 @@ async function fetchQuote() {
 }
 
 async function placeOrder() {
+  if (!isLoggedIn()) { return startGuestOrder(); }
   if (!SELECTED_ADDRESS) { showToast("Select a delivery address.", true); return; }
   if (CART.length === 0) { showToast("Your cart is empty.", true); return; }
   const btn = document.getElementById("place-order-btn");
@@ -1953,6 +1984,13 @@ async function saveNewAddress() {
     is_default: document.getElementById("addr-default").checked,
     lat: pos.lat(), lng: pos.lng(),
   };
+  if (!isLoggedIn()) {                       // guest checkout: keep the pin in memory, no account yet
+    GUEST_ADDR = payload;
+    closeAddAddress();
+    renderGuestLocation();
+    fetchGuestQuote();
+    return;
+  }
   try {
     if (ADDR_EDIT_ID) {
       await api(`/api/customer/addresses/${ADDR_EDIT_ID}`, { method: "PUT", body: JSON.stringify(payload) });
@@ -3006,6 +3044,136 @@ function selectDiscoverStore(id) {
     </div>`;
   if (DISC_MAP) { DISC_MAP.panTo({ lat: x.lat, lng: x.lng }); }
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// ============================================================ PATCH 6 ==
+// ---- Guest checkout: name + phone + exact pin, verified by a texted code ----
+function cleanPhone(v) { return (v || "").replace(/[\s-]/g, ""); }
+function validPhone(v) { return /^(09|\+639|639)\d{9}$/.test(cleanPhone(v)); }
+function setupGuestCheckout() {
+  document.getElementById("guest-card").style.display = "";
+  document.getElementById("addr-card").style.display = "none";
+  renderGuestLocation();
+  document.getElementById("cs-delivery").textContent = GUEST_ADDR ? "…" : "Set location";
+  document.getElementById("cs-service").textContent = GUEST_ADDR ? "…" : "—";
+  if (GUEST_ADDR) fetchGuestQuote();
+}
+function renderGuestLocation() {
+  const el = document.getElementById("guest-loc");
+  if (!GUEST_ADDR) { el.textContent = "No location yet. Pin where we should deliver."; document.getElementById("guest-loc-btn").textContent = "Set my exact location"; return; }
+  el.innerHTML = `<b style="color:var(--ink)">${escapeHtml([GUEST_ADDR.street, GUEST_ADDR.barangay].filter(Boolean).join(", ") || "Pinned location")}</b>${GUEST_ADDR.landmark ? `<br>Landmark: ${escapeHtml(GUEST_ADDR.landmark)}` : ""}`;
+  document.getElementById("guest-loc-btn").textContent = "Change location";
+}
+function openGuestLocation() {
+  const name = document.getElementById("guest-name").value.trim();
+  const mobile = cleanPhone(document.getElementById("guest-mobile").value);
+  openAddAddress(GUEST_ADDR ? { ...GUEST_ADDR, id: null } : { label: "Home", recipient_name: name, contact_number: mobile });
+  if (!GUEST_ADDR) { document.getElementById("addr-recipient").value = name; document.getElementById("addr-contact").value = mobile; }
+}
+async function fetchGuestQuote() {
+  if (!GUEST_ADDR || CART.length === 0 || !CART_STORE) return;
+  document.getElementById("cs-delivery").textContent = "…";
+  document.getElementById("cs-service").textContent = "…";
+  try {
+    const q = await api("/api/orders/guest-quote", { method: "POST", body: JSON.stringify({
+      store_id: CART_STORE.id, lat: GUEST_ADDR.lat, lng: GUEST_ADDR.lng,
+      items: CART.map(c => ({ product_id: c.product.id, quantity: c.qty })),
+    })});
+    CURRENT_QUOTE = q;
+    document.getElementById("cs-delivery").textContent = money(q.delivery_fee);
+    document.getElementById("cs-service").textContent = money(q.service_fee);
+    document.getElementById("cs-total").textContent = money(q.total_amount);
+  } catch (e) {                               // older server: show the fee after verification instead
+    document.getElementById("cs-delivery").textContent = "Shown after you confirm";
+    document.getElementById("cs-service").textContent = "—";
+  }
+}
+async function startGuestOrder() {
+  const name = document.getElementById("guest-name").value.trim();
+  const mobile = cleanPhone(document.getElementById("guest-mobile").value);
+  if (CART.length === 0) { showToast("Your cart is empty.", true); return; }
+  if (name.length < 2) { showToast("Enter your full name.", true); return; }
+  if (!validPhone(mobile)) { showToast("Enter a valid mobile number, like 09123456789.", true); return; }
+  if (!GUEST_ADDR) { showToast("Set your exact delivery location.", true); return; }
+  const btn = document.getElementById("place-order-btn");
+  btn.disabled = true; btn.textContent = "Sending code...";
+  try {
+    await api("/api/auth/otp/request", { method: "POST", body: JSON.stringify({ mobile_number: mobile }) });
+    openGuestOtp(mobile, name);
+  } catch (e) {
+    if (e.status === 429 && e.data && typeof e.data.wait_seconds === "number") { openGuestOtp(mobile, name); startGuestCooldown(e.data.wait_seconds); showToast(e.message, true); }
+    else showToast(e.message, true);
+  } finally { btn.disabled = false; btn.textContent = "Place order"; }
+}
+let GUEST_PENDING = null;
+function openGuestOtp(mobile, name) {
+  GUEST_PENDING = { mobile, name };
+  document.getElementById("gotp-hint").textContent = `We sent a 6-digit code to ${mobile}. Enter it to confirm your order.`;
+  document.getElementById("gotp-code").value = "";
+  document.getElementById("gotp-error").textContent = "";
+  ovlOpen("guestotp", () => closeGuestOtp(true));
+  document.getElementById("modal-guestotp").style.display = "flex";
+  setTimeout(() => document.getElementById("gotp-code").focus(), 50);
+}
+function closeGuestOtp(fromPop) {
+  if (!fromPop) ovlClosed("guestotp");
+  document.getElementById("modal-guestotp").style.display = "none";
+}
+function startGuestCooldown(sec) {
+  clearInterval(GUEST_TIMER);
+  const a = document.getElementById("gotp-resend");
+  let left = sec;
+  const tick = () => { if (left <= 0) { clearInterval(GUEST_TIMER); a.textContent = "Resend code"; a.style.pointerEvents = ""; return; } a.style.pointerEvents = "none"; a.textContent = "Resend in " + formatCooldown(left); left--; };
+  tick(); GUEST_TIMER = setInterval(tick, 1000);
+}
+async function resendGuestOtp() {
+  if (!GUEST_PENDING) return;
+  try { await api("/api/auth/otp/request", { method: "POST", body: JSON.stringify({ mobile_number: GUEST_PENDING.mobile }) }); showToast("Code resent"); startGuestCooldown(60); }
+  catch (e) { if (e.status === 429 && e.data && typeof e.data.wait_seconds === "number") startGuestCooldown(e.data.wait_seconds); showToast(e.message, true); }
+}
+async function verifyGuestOtp() {
+  if (!GUEST_PENDING) return;
+  const code = document.getElementById("gotp-code").value.trim();
+  const errEl = document.getElementById("gotp-error"); errEl.textContent = "";
+  if (code.length < 4) { errEl.textContent = "Enter the code."; return; }
+  const btn = document.getElementById("gotp-btn"); btn.disabled = true;
+  try {
+    const data = await api("/api/auth/otp/verify", { method: "POST", body: JSON.stringify({ mobile_number: GUEST_PENDING.mobile, otp: code }) });
+    if (data.user && data.user.role && data.user.role !== "customer") throw new Error("This number belongs to a non-customer account. Please use a different number.");
+    TOKEN = data.access_token; ME = data.user;
+    localStorage.setItem("pasugo_customer_token", TOKEN);
+    const name = GUEST_PENDING.name;
+    closeGuestOtp();
+    setAuthUi();
+    await finishGuestOrder(name);
+  } catch (e) { errEl.textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+async function finishGuestOrder(name) {
+  const btn = document.getElementById("place-order-btn");
+  btn.disabled = true; btn.textContent = "Placing order...";
+  try {
+    if (!ME.full_name || ME.full_name === "New Customer") {
+      try { const r = await api("/api/customer/profile", { method: "PUT", body: JSON.stringify({ full_name: name }) }); ME = { ...ME, ...r, full_name: r.full_name || name }; setAuthUi(); } catch (e) {}
+    }
+    ADDRESSES = await api("/api/customer/addresses");
+    let addr = ADDRESSES.find(a => a.lat != null && a.lng != null && kmBetween(a.lat, a.lng, GUEST_ADDR.lat, GUEST_ADDR.lng) < 0.03);
+    if (!addr) {
+      addr = await api("/api/customer/addresses", { method: "POST", body: JSON.stringify({ ...GUEST_ADDR, recipient_name: GUEST_ADDR.recipient_name || name, contact_number: GUEST_ADDR.contact_number || GUEST_PENDING.mobile, is_default: !ADDRESSES.length }) });
+      ADDRESSES.push(addr);
+    }
+    SELECTED_ADDRESS = addr;
+    document.getElementById("guest-card").style.display = "none";
+    document.getElementById("addr-card").style.display = "";
+    renderAddressList();
+  } catch (e) {
+    showToast(e.message, true);
+    btn.disabled = false; btn.textContent = "Place order";
+    return;
+  }
+  btn.disabled = false; btn.textContent = "Place order";
+  GUEST_ADDR = null; GUEST_PENDING = null;
+  await placeOrder();
 }
 
 // ============================================================= WALLET ==
