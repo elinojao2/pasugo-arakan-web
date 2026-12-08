@@ -236,6 +236,11 @@
 .menu-sec-title{font-size:15px;font-weight:700;margin:18px 0 10px;scroll-margin-top:60px;}
 .opt-chip{border:1.5px solid var(--gray-200);background:#fff;border-radius:20px;padding:7px 14px;font-size:12.5px;cursor:pointer;font-family:inherit;}
 .opt-chip.on{border-color:var(--green);background:var(--green-tint);color:var(--green-dark);font-weight:700;}
+.disc-map{height:380px;border-radius:16px;background:var(--gray-100);margin-bottom:14px;}
+.disc-sel{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid var(--green);border-radius:14px;background:var(--green-tint);margin-bottom:14px;}
+.disc-sel img{width:54px;height:54px;border-radius:12px;object-fit:cover;background:#fff;}
+.disc-row{display:flex;gap:12px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--gray-100);cursor:pointer;}
+.disc-row img{width:44px;height:44px;border-radius:10px;object-fit:cover;background:var(--gray-100);}
 .cart-item .opts{font-size:11px;color:var(--gray-600);margin-top:2px;}
 .addr-card .badge{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:20px;background:var(--green-tint);color:var(--green-dark);font-size:10px;font-weight:700;}
 .addr-card .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;}
@@ -281,6 +286,14 @@
         <div class="field"><label>Password</label><input id="login-password" type="password"></div>
         <div style="text-align:right;margin:-8px 0 14px"><a onclick="showForgotStep()" style="font-size:12px;color:var(--green-dark);font-weight:600;cursor:pointer">Forgot password?</a></div>
         <button class="btn btn-primary" onclick="doLogin()">Sign in</button>
+        <div style="text-align:center;margin-top:14px"><a onclick="showCodeLogin(true)" style="font-size:12.5px;color:var(--green-dark);font-weight:600;cursor:pointer">Sign in with a code instead</a></div>
+      </div>
+      <div id="code-login-form" style="display:none">
+        <h1>Sign in with a code</h1>
+        <p class="hint">Enter your mobile number and we will text you a 6-digit code. No password needed. New number? We will create your account.</p>
+        <div class="field"><label>Mobile number</label><input id="code-mobile" placeholder="09XXXXXXXXX" inputmode="tel" onkeydown="if(event.key==='Enter')sendLoginCode()"></div>
+        <button class="btn btn-primary" id="code-send-btn" onclick="sendLoginCode()">Send code</button>
+        <div style="text-align:center;margin-top:14px"><a onclick="showCodeLogin(false)" style="font-size:12.5px;color:var(--green-dark);font-weight:600;cursor:pointer">Use my password instead</a></div>
       </div>
 
       <div id="register-form" style="display:none">
@@ -318,6 +331,7 @@
       <div style="text-align:center;margin-top:12px" id="otp-resend-row">
         <a onclick="doResendOtp()" style="font-size:12px;color:var(--green-dark);font-weight:600;cursor:pointer">Resend code</a>
       </div>
+      <div style="text-align:center;margin-top:8px"><a onclick="backToCredentials()" style="font-size:12px;color:var(--gray-600);cursor:pointer">Use a different number</a></div>
       <div id="otp-error" style="color:var(--red);font-size:12px;margin-top:8px;min-height:16px"></div>
     </div>
 
@@ -357,6 +371,7 @@
       <span class="material-symbols-rounded">notifications</span>
       <span class="cart-badge" id="bell-badge" style="display:none">0</span>
     </div>
+    <div class="topbar-icon" onclick="navigate('discover')" title="Discover"><span class="material-symbols-rounded">explore</span></div>
     <div class="topbar-icon" onclick="navigate('orders')" title="My orders"><span class="material-symbols-rounded">receipt_long</span></div>
     <div class="topbar-icon" onclick="openCart()" title="Cart">
       <span class="material-symbols-rounded">shopping_cart</span>
@@ -654,6 +669,14 @@
       <div class="card">
         <button class="btn btn-danger" onclick="logout()">Log out</button>
       </div>
+    </div>
+
+    <!-- ---------------- DISCOVER ---------------- -->
+    <div class="view" id="view-discover">
+      <h2 class="section-title">Discover stores near you</h2>
+      <div class="disc-map" id="disc-map"></div>
+      <div id="disc-selected"></div>
+      <div class="card" style="padding:6px 14px"><div id="disc-count" style="font-size:12px;color:var(--gray-600);padding:8px 0">Finding stores...</div><div id="disc-list"></div></div>
     </div>
 
     <!-- ---------------- EDIT PROFILE ---------------- -->
@@ -963,6 +986,7 @@ function switchAuthTab(tab) {
   document.getElementById("tab-register").classList.toggle("active", tab === "register");
   document.getElementById("login-form").style.display = tab === "login" ? "block" : "none";
   document.getElementById("register-form").style.display = tab === "register" ? "block" : "none";
+  document.getElementById("code-login-form").style.display = "none";
   document.getElementById("auth-error").textContent = "";
 }
 
@@ -1030,6 +1054,7 @@ async function doVerifyOtp() {
   if (code.length < 4) { errEl.textContent = "Enter the code."; return; }
   try {
     const data = await api("/api/auth/otp/verify", { method: "POST", body: JSON.stringify({ mobile_number: PENDING_MOBILE, otp: code }) });
+    if (data.user && data.user.role && data.user.role !== "customer") throw new Error("This account is not a customer account.");
     TOKEN = data.access_token; ME = data.user;
     localStorage.setItem("pasugo_customer_token", TOKEN);
     enterApp();
@@ -1371,6 +1396,7 @@ function navigate(view, fromPop) {
   document.getElementById("view-" + view).classList.add("active");
   if (TRACK_TIMER && view !== "tracking") { clearInterval(TRACK_TIMER); TRACK_TIMER = null; }
   if (TICKET_TIMER && view !== "ticket") { clearInterval(TICKET_TIMER); TICKET_TIMER = null; }
+  if (view === "discover") loadDiscover();
   if (view === "editprofile") fillEditProfile();
   if (view === "addresses") loadAddressesPage();
   if (view === "favorites") loadFavorites().then(renderFavoritesPage);
@@ -2885,6 +2911,101 @@ function renderFavoritesPage() {
         <button class="fav-btn sm on" onclick="toggleFav('product',${p.id},event)">${heartHtml(true)}</button></div>
       <div class="body"><div class="name">${escapeHtml(p.name)}</div><div class="price">${money(p.price)}</div></div>
     </div>`).join("") : `<div class="empty-state" style="grid-column:1/-1"><span class="material-symbols-rounded">favorite</span><div>No favorite products yet. Tap the heart on a product.</div></div>`;
+}
+
+// ============================================================ PATCH 5 ==
+// ---- Sign in with a code ----
+function showCodeLogin(on) {
+  document.getElementById("login-form").style.display = on ? "none" : "block";
+  document.getElementById("code-login-form").style.display = on ? "block" : "none";
+  document.getElementById("auth-error").textContent = "";
+  if (on) { const id = document.getElementById("login-identifier").value.trim(); if (id && !id.includes("@")) document.getElementById("code-mobile").value = id; }
+}
+async function sendLoginCode() {
+  const mobile = document.getElementById("code-mobile").value.trim();
+  const errEl = document.getElementById("auth-error"); errEl.textContent = "";
+  if (!/^[0-9+][0-9]{9,13}$/.test(mobile.replace(/[\s-]/g, ""))) { errEl.textContent = "Enter a valid mobile number."; return; }
+  const btn = document.getElementById("code-send-btn"); btn.disabled = true;
+  try {
+    await api("/api/auth/otp/request", { method: "POST", body: JSON.stringify({ mobile_number: mobile.replace(/[\s-]/g, "") }) });
+    PENDING_MOBILE = mobile.replace(/[\s-]/g, "");
+    document.getElementById("otp-code").value = "";
+    showOtpStep(true);
+  } catch (e) {
+    if (e.status === 429 && e.data && typeof e.data.wait_seconds === "number") { PENDING_MOBILE = mobile.replace(/[\s-]/g, ""); showOtpStep(true); startOtpCooldown(e.data.wait_seconds); showToast(e.message, true); }
+    else errEl.textContent = e.message;
+  } finally { btn.disabled = false; }
+}
+function backToCredentials() {
+  document.getElementById("auth-step-otp").style.display = "none";
+  document.getElementById("auth-step-forgot").style.display = "none";
+  document.getElementById("auth-step-credentials").style.display = "block";
+  document.getElementById("otp-error").textContent = "";
+}
+
+// ---- Discover ----
+let DISC_STORES = [], DISC_MAP = null, DISC_MARKERS = {}, DISC_SEL = null;
+function kmBetween(aLat, aLng, bLat, bLng) {
+  const r = Math.PI / 180, dLat = (bLat - aLat) * r, dLng = (bLng - aLng) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin(dLng / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+async function loadDiscover() {
+  document.getElementById("disc-count").textContent = "Finding stores...";
+  document.getElementById("disc-selected").innerHTML = "";
+  DISC_SEL = null;
+  if (USER_LAT == null) { const loc = await tryGetBrowserLocation(); if (loc) { USER_LAT = loc.lat; USER_LNG = loc.lng; } }
+  try {
+    let all = [], page = 1, more = true;
+    while (more && page <= 5) {
+      const r = await api(`/api/customer/stores/search?per_page=100&page=${page}`);
+      all = all.concat(r.items || []); more = !!r.has_next; page++;
+    }
+    DISC_STORES = all.filter(x => x.is_active !== false && x.lat != null && x.lng != null && !(x.lat === 0 && x.lng === 0));
+    if (USER_LAT != null) { DISC_STORES.forEach(x => x._km = kmBetween(USER_LAT, USER_LNG, x.lat, x.lng)); DISC_STORES.sort((a, b) => a._km - b._km); }
+    else DISC_STORES.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+    renderDiscoverList(); drawDiscoverMap();
+  } catch (e) { document.getElementById("disc-count").textContent = ""; showToast(e.message, true); }
+}
+function renderDiscoverList() {
+  const n = DISC_STORES.length;
+  document.getElementById("disc-count").textContent = n ? `${n} ${n === 1 ? "store" : "stores"}${USER_LAT != null ? " near you" : ""}` : "No stores found yet.";
+  document.getElementById("disc-list").innerHTML = DISC_STORES.map(x => `
+    <div class="disc-row" onclick="selectDiscoverStore(${x.id})">
+      <img src="${x.logo_url || '../assets/favicon.png'}" onerror="this.src='../assets/favicon.png'">
+      <div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px">${escapeHtml(x.name)}</div>
+        <div style="font-size:11.5px;color:var(--gray-600)">${escapeHtml(x.barangay || "")}${x._km != null ? " · " + x._km.toFixed(1) + " km" : ""} · ★ ${(x.rating_average || 0).toFixed(1)}</div></div>
+      ${x.is_open_now ? '<span class="chip delivered">OPEN</span>' : '<span class="chip cancelled">CLOSED</span>'}
+    </div>`).join("");
+}
+function drawDiscoverMap() {
+  if (typeof google === "undefined" || !google.maps) { document.getElementById("disc-map").style.display = "none"; return; }
+  document.getElementById("disc-map").style.display = "block";
+  const first = DISC_STORES[0];
+  const center = USER_LAT != null ? { lat: USER_LAT, lng: USER_LNG } : first ? { lat: first.lat, lng: first.lng } : ARAKAN_FALLBACK;
+  DISC_MAP = new google.maps.Map(document.getElementById("disc-map"), { center, zoom: 14, gestureHandling: "greedy", mapTypeControl: false, streetViewControl: false });
+  DISC_MARKERS = {};
+  const bounds = new google.maps.LatLngBounds();
+  DISC_STORES.forEach(x => {
+    const m = new google.maps.Marker({ position: { lat: x.lat, lng: x.lng }, map: DISC_MAP, title: x.name });
+    m.addListener("click", () => selectDiscoverStore(x.id));
+    DISC_MARKERS[x.id] = m; bounds.extend({ lat: x.lat, lng: x.lng });
+  });
+  if (USER_LAT != null) { new google.maps.Marker({ position: { lat: USER_LAT, lng: USER_LNG }, map: DISC_MAP, title: "You", icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: "#2E90FA", fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2 } }); bounds.extend({ lat: USER_LAT, lng: USER_LNG }); }
+  if (DISC_STORES.length > 1) DISC_MAP.fitBounds(bounds);
+}
+function selectDiscoverStore(id) {
+  const x = DISC_STORES.find(s => s.id === id); if (!x) return;
+  DISC_SEL = id;
+  document.getElementById("disc-selected").innerHTML = `
+    <div class="disc-sel">
+      <img src="${x.logo_url || '../assets/favicon.png'}" onerror="this.src='../assets/favicon.png'">
+      <div style="flex:1;min-width:0"><div style="font-weight:700;font-size:14px">${escapeHtml(x.name)}</div>
+        <div style="font-size:12px;color:var(--gray-600)">${escapeHtml(x.barangay || "")}${x._km != null ? " · " + x._km.toFixed(1) + " km away" : ""} · ★ ${(x.rating_average || 0).toFixed(1)} · ${x.is_open_now ? "Open now" : "Closed"}</div></div>
+      <button class="btn btn-primary btn-sm" onclick="openStore(${x.id})">View store</button>
+    </div>`;
+  if (DISC_MAP) { DISC_MAP.panTo({ lat: x.lat, lng: x.lng }); }
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 // ============================================================= WALLET ==
