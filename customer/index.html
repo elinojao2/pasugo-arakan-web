@@ -230,6 +230,13 @@
 .fav-btn{position:absolute;top:10px;right:10px;width:38px;height:38px;border-radius:50%;border:none;background:rgba(255,255,255,.96);box-shadow:0 2px 8px rgba(16,24,40,.18);font-size:20px;line-height:1;color:#98A2B3;cursor:pointer;z-index:3;padding:0;display:flex;align-items:center;justify-content:center;}
 .fav-btn.on{color:#EF4444;} .fav-btn.sm{width:30px;height:30px;font-size:16px;top:6px;right:6px;}
 .addr-card{display:flex;gap:12px;align-items:flex-start;}
+.menu-tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px;margin-top:44px;position:sticky;top:0;z-index:20;background:#fff;}
+.menu-tab{flex:0 0 auto;border:1px solid var(--gray-200);background:#fff;border-radius:20px;padding:7px 14px;font-size:12.5px;font-weight:600;cursor:pointer;color:var(--ink-2,#344054);font-family:inherit;}
+.menu-tab.on{background:var(--green);border-color:var(--green);color:#fff;}
+.menu-sec-title{font-size:15px;font-weight:700;margin:18px 0 10px;scroll-margin-top:60px;}
+.opt-chip{border:1.5px solid var(--gray-200);background:#fff;border-radius:20px;padding:7px 14px;font-size:12.5px;cursor:pointer;font-family:inherit;}
+.opt-chip.on{border-color:var(--green);background:var(--green-tint);color:var(--green-dark);font-weight:700;}
+.cart-item .opts{font-size:11px;color:var(--gray-600);margin-top:2px;}
 .addr-card .badge{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:20px;background:var(--green-tint);color:var(--green-dark);font-size:10px;font-weight:700;}
 .addr-card .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;}
 </style>
@@ -416,7 +423,8 @@
         <span class="material-symbols-rounded" style="font-size:16px">arrow_back</span> Back
       </button>
       <div class="store-hero" id="store-hero"></div>
-      <div class="product-grid" id="product-grid"></div>
+      <div class="menu-tabs" id="menu-tabs" style="display:none"></div>
+      <div id="product-grid"></div>
     </div>
 
     <!-- ---------------- CHECKOUT ---------------- -->
@@ -839,6 +847,11 @@
 .sg-empty{padding:12px;font-size:12px;color:#667085}
 </style>
 
+<!-- ================= PRODUCT DETAIL MODAL ================= -->
+<div class="modal-backdrop" id="modal-product" style="position:fixed;inset:0;background:rgba(17,24,39,.5);display:none;align-items:center;justify-content:center;z-index:150" onclick="if(event.target===this)closeProduct()">
+  <div style="background:#fff;border-radius:16px;width:440px;max-width:94vw;max-height:90vh;overflow-y:auto" id="product-modal-body"></div>
+</div>
+
 <!-- ================= ADD ADDRESS MODAL ================= -->
 <div class="modal-backdrop" id="modal-address" style="position:fixed;inset:0;background:rgba(17,24,39,.5);display:none;align-items:center;justify-content:center;z-index:150">
   <div style="background:#fff;border-radius:16px;padding:24px;width:460px;max-width:92vw;max-height:88vh;overflow-y:auto">
@@ -868,7 +881,7 @@ let API_BASE = "https://api.pasugoarakan.com";
 let TOKEN = null;
 let ME = null;
 let CATEGORIES = [];
-let CART = []; // [{product, qty}]
+let CART = []; // [{key, product, qty, variants, notes}]
 let CART_STORE = null; // {id, name}
 let CURRENT_STORE = null;
 let ADDRESSES = [];
@@ -1500,59 +1513,191 @@ async function openStore(id) {
           <div style="font-size:11px;color:var(--gray-600)">${escapeHtml(store.barangay || '')} · ★ ${(store.rating_average||0).toFixed(1)}</div>
         </div>
       </div>`;
-    const products = await api(`/api/customer/stores/${id}/products`);
-    _lastRenderedProducts = products;
-    renderProducts(products);
+    let menu = null;
+    try { menu = await api(`/api/customer/stores/${id}/menu`); } catch (e) {}
+    if (menu && (menu.sections || menu.uncategorized)) {
+      MENU = { sections: menu.sections || [], uncategorized: menu.uncategorized || [] };
+      _lastRenderedProducts = MENU.sections.flatMap(x => x.products).concat(MENU.uncategorized);
+    } else {
+      const products = await api(`/api/customer/stores/${id}/products`);
+      MENU = { sections: [], uncategorized: products };
+      _lastRenderedProducts = products;
+    }
+    renderProducts(_lastRenderedProducts);
   } catch (e) { showToast(e.message, true); }
 }
 
-function renderProducts(products) {
-  const el = document.getElementById("product-grid");
-  el.innerHTML = products.length ? products.map(p => {
-    const inCart = CART.find(c => c.product.id === p.id);
-    return `
-    <div class="product-card">
+let MENU = { sections: [], uncategorized: [] };
+function plainKey(pid) { return pid + "||"; }
+function lineKey(pid, variants, notes) {
+  const v = variants ? Object.keys(variants).sort().map(k => k + "=" + variants[k]).join(",") : "";
+  return pid + "|" + v + "|" + (notes || "");
+}
+function productHasOptions(p) { return Array.isArray(p.variants) && p.variants.some(v => v && v.name && Array.isArray(v.options) && v.options.length); }
+function cartQtyOf(pid) { return CART.filter(c => c.product.id === pid).reduce((n, c) => n + c.qty, 0); }
+function variantText(variants) { return variants ? Object.keys(variants).map(k => `${k}: ${variants[k]}`).join(" · ") : ""; }
+
+function productCardHtml(p) {
+  const hasOpts = productHasOptions(p);
+  const total = cartQtyOf(p.id);
+  const plain = CART.findIndex(c => c.key === plainKey(p.id));
+  let action;
+  if (hasOpts) {
+    action = `<button class="btn btn-outline btn-sm" style="width:100%;margin-top:8px" onclick="event.stopPropagation();openProduct(${p.id})">${total ? total + " in cart · Add more" : "Choose options"}</button>`;
+  } else if (plain >= 0) {
+    action = `<div class="qty-row" onclick="event.stopPropagation()">
+        <button class="qty-btn" onclick="changeCartLine(${plain},-1)">−</button>
+        <span style="font-weight:700;font-size:13px">${CART[plain].qty}</span>
+        <button class="qty-btn" onclick="changeCartLine(${plain},1)">+</button>
+      </div>`;
+  } else {
+    action = `<button class="btn btn-outline btn-sm" style="width:100%;margin-top:8px" onclick="event.stopPropagation();addToCart(${p.id})">Add to cart</button>`;
+  }
+  return `
+    <div class="product-card" style="cursor:pointer" onclick="openProduct(${p.id})">
       <div class="thumb">${p.images && p.images[0] ? `<img src="${p.images[0]}" onerror="this.style.display='none'">` : ""}<button class="fav-btn sm ${favFor("product", p.id) ? "on" : ""}" onclick="toggleFav('product',${p.id},event)" title="Favorite">${heartHtml(!!favFor("product", p.id))}</button></div>
       <div class="body">
         <div class="name">${escapeHtml(p.name)}</div>
         <div class="price">${money(p.price)}</div>
-        ${inCart
-          ? `<div class="qty-row">
-              <button class="qty-btn" onclick="changeCartQty(${p.id},-1)">−</button>
-              <span style="font-weight:700;font-size:13px">${inCart.qty}</span>
-              <button class="qty-btn" onclick="changeCartQty(${p.id},1)">+</button>
-            </div>`
-          : `<button class="btn btn-outline btn-sm" style="width:100%;margin-top:8px" onclick="addToCart(${p.id})">Add to cart</button>`}
+        ${action}
       </div>
     </div>`;
-  }).join("") : `<div class="empty-state" style="grid-column:1/-1"><span class="material-symbols-rounded">inventory_2</span><div>No products available right now.</div></div>`;
+}
+function renderProducts(products) {
+  const el = document.getElementById("product-grid");
+  const tabs = document.getElementById("menu-tabs");
+  if (!products.length) {
+    tabs.style.display = "none";
+    el.innerHTML = `<div class="empty-state" style="margin-top:44px"><span class="material-symbols-rounded">inventory_2</span><div>No products available right now.</div></div>`;
+    return;
+  }
+  const secs = MENU.sections.slice();
+  if (MENU.uncategorized.length) secs.push({ id: "other", name: secs.length ? "Other" : "", products: MENU.uncategorized });
+  const grid = (list) => `<div class="product-grid" style="margin-top:0">${list.map(productCardHtml).join("")}</div>`;
+  if (secs.length <= 1 && !(secs[0] && secs[0].name)) {
+    tabs.style.display = "none";
+    el.innerHTML = `<div style="margin-top:44px">${grid(products)}</div>`;
+    return;
+  }
+  tabs.style.display = "flex";
+  tabs.innerHTML = secs.map(x => `<button class="menu-tab" data-sec="${x.id}" onclick="scrollToSection('${x.id}')">${escapeHtml(x.name)}</button>`).join("");
+  el.innerHTML = secs.map(x => `<div id="sec-${x.id}"><div class="menu-sec-title">${escapeHtml(x.name)}</div>${grid(x.products)}</div>`).join("");
+}
+function scrollToSection(id) {
+  const t = document.getElementById("sec-" + id);
+  if (t) t.scrollIntoView({ behavior: "smooth", block: "start" });
+  document.querySelectorAll(".menu-tab").forEach(b => b.classList.toggle("on", b.dataset.sec == id));
 }
 
 // ------------------------------------------------------------------ Cart --
-function addToCart(productId) {
-  if (!CURRENT_STORE) return;
+function ensureCartStore() {
+  if (!CURRENT_STORE) return false;
   if (CART_STORE && CART_STORE.id !== CURRENT_STORE.id && CART.length > 0) {
-    if (!confirm(`Your cart has items from ${CART_STORE.name}. Starting a new order here will clear it. Continue?`)) return;
+    if (!confirm(`Your cart has items from ${CART_STORE.name}. Starting a new order here will clear it. Continue?`)) return false;
     CART = [];
   }
   CART_STORE = { id: CURRENT_STORE.id, name: CURRENT_STORE.name };
+  return true;
+}
+function pushCartLine(product, qty, variants, notes) {
+  const key = lineKey(product.id, variants, notes);
+  const existing = CART.find(c => c.key === key);
+  if (existing) existing.qty += qty; else CART.push({ key, product, qty, variants: variants || null, notes: notes || "" });
+}
+function addToCart(productId) {
   const product = _lastRenderedProducts.find(p => p.id === productId);
-  if (!product) return;
-  const existing = CART.find(c => c.product.id === productId);
-  if (existing) existing.qty += 1; else CART.push({ product, qty: 1 });
+  if (!product || !ensureCartStore()) return;
+  pushCartLine(product, 1, null, "");
   updateCartBadge();
   renderProducts(_lastRenderedProducts);
 }
 let _lastRenderedProducts = [];
 
-function changeCartQty(productId, delta) {
-  const item = CART.find(c => c.product.id === productId);
+function changeCartLine(idx, delta) {
+  const item = CART[idx];
   if (!item) return;
   item.qty += delta;
-  if (item.qty <= 0) CART = CART.filter(c => c.product.id !== productId);
+  if (item.qty <= 0) CART.splice(idx, 1);
   updateCartBadge();
-  if (CURRENT_STORE) renderProducts(_lastRenderedProducts);
+  if (CURRENT_STORE && document.getElementById("view-store").classList.contains("active")) renderProducts(_lastRenderedProducts);
   renderCartDrawer();
+}
+
+// ---- Product detail ----
+let PD = null;
+function openProduct(pid) {
+  const p = _lastRenderedProducts.find(x => x.id === pid);
+  if (!p) return;
+  PD = { p, qty: 1, sel: {} };
+  const old = document.getElementById("pd-notes"); if (old) old.value = "";
+  renderProductModal();
+  ovlOpen("product", () => closeProduct(true));
+  document.getElementById("modal-product").style.display = "flex";
+}
+function closeProduct(fromPop) {
+  if (!fromPop) ovlClosed("product");
+  document.getElementById("modal-product").style.display = "none";
+  PD = null;
+}
+function renderProductModal() {
+  if (!PD) return;
+  const p = PD.p;
+  const vars = (p.variants || []).filter(v => v && v.name && Array.isArray(v.options) && v.options.length);
+  const notes = document.getElementById("pd-notes") ? document.getElementById("pd-notes").value : "";
+  document.getElementById("product-modal-body").innerHTML = `
+    ${p.images && p.images[0] ? `<img src="${p.images[0]}" style="width:100%;height:200px;object-fit:cover;border-radius:16px 16px 0 0" onerror="this.style.display='none'">` : ""}
+    <div style="padding:18px 20px 20px">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+        <h3 style="margin:0;font-size:17px">${escapeHtml(p.name)}</h3>
+        <div style="font-weight:800;color:var(--green-dark);white-space:nowrap">${money(p.price)}</div>
+      </div>
+      ${p.description ? `<p style="font-size:12.5px;color:var(--gray-600);line-height:1.5;margin:8px 0 0">${escapeHtml(p.description)}</p>` : ""}
+      ${vars.map((v, i) => `
+        <div style="margin-top:16px">
+          <div style="font-weight:600;font-size:13px;margin-bottom:8px">${escapeHtml(v.name)} <span style="color:var(--red);font-size:11px">*</span></div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">${v.options.map((o, k) => `<button class="opt-chip ${PD.sel[v.name] === o ? "on" : ""}" onclick="pickOption(${i},${k})">${escapeHtml(String(o))}</button>`).join("")}</div>
+        </div>`).join("")}
+      <div style="margin-top:16px">
+        <div style="font-weight:600;font-size:13px;margin-bottom:8px">Notes for the store</div>
+        <textarea id="pd-notes" rows="2" maxlength="300" placeholder="e.g. Less spicy, no onions..." style="width:100%;border:1px solid var(--gray-200);border-radius:10px;padding:10px;font-family:inherit;font-size:13px;resize:none;box-sizing:border-box">${escapeHtml(notes)}</textarea>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:16px">
+        <div style="font-weight:600;font-size:13px">Quantity</div>
+        <div class="qty-row" style="margin:0;gap:14px">
+          <button class="qty-btn" onclick="pdQty(-1)">−</button>
+          <span style="font-weight:700;font-size:14px;min-width:20px;text-align:center" id="pd-qty">${PD.qty}</span>
+          <button class="qty-btn" onclick="pdQty(1)">+</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:20px">
+        <button class="btn btn-ghost" style="flex:1" onclick="closeProduct()">Cancel</button>
+        <button class="btn btn-primary" style="flex:2" id="pd-add" onclick="pdAdd()">Add to cart · ${money(p.price * PD.qty)}</button>
+      </div>
+    </div>`;
+}
+function pickOption(i, k) {
+  const vars = PD.p.variants.filter(v => v && v.name && Array.isArray(v.options) && v.options.length);
+  PD.sel[vars[i].name] = vars[i].options[k];
+  renderProductModal();
+}
+function pdQty(d) {
+  PD.qty = Math.max(1, Math.min(99, PD.qty + d));
+  document.getElementById("pd-qty").textContent = PD.qty;
+  document.getElementById("pd-add").textContent = "Add to cart · " + money(PD.p.price * PD.qty);
+}
+function pdAdd() {
+  const p = PD.p;
+  const vars = (p.variants || []).filter(v => v && v.name && Array.isArray(v.options) && v.options.length);
+  const missing = vars.find(v => !PD.sel[v.name]);
+  if (missing) { showToast(`Please choose a ${missing.name}.`, true); return; }
+  if (!ensureCartStore()) return;
+  const variants = vars.length ? { ...PD.sel } : null;
+  const notes = document.getElementById("pd-notes").value.trim();
+  pushCartLine(p, PD.qty, variants, notes);
+  closeProduct();
+  updateCartBadge();
+  renderProducts(_lastRenderedProducts);
+  showToast(`${p.name} added to cart`);
 }
 
 function updateCartBadge() {
@@ -1577,16 +1722,18 @@ function closeCart(fromPop) {
 }
 function renderCartDrawer() {
   const body = document.getElementById("cart-drawer-body");
-  body.innerHTML = CART.length ? CART.map(c => `
+  body.innerHTML = CART.length ? CART.map((c, i) => `
     <div class="cart-item">
       <div style="flex:1">
         <div class="name">${escapeHtml(c.product.name)}</div>
+        ${c.variants ? `<div class="opts">${escapeHtml(variantText(c.variants))}</div>` : ""}
+        ${c.notes ? `<div class="opts">Note: ${escapeHtml(c.notes)}</div>` : ""}
         <div class="price">${money(c.product.price)} × ${c.qty}</div>
       </div>
       <div class="qty-row" style="margin:0">
-        <button class="qty-btn" onclick="changeCartQty(${c.product.id},-1)">−</button>
+        <button class="qty-btn" onclick="changeCartLine(${i},-1)">−</button>
         <span style="font-weight:700;font-size:13px;width:20px;text-align:center">${c.qty}</span>
-        <button class="qty-btn" onclick="changeCartQty(${c.product.id},1)">+</button>
+        <button class="qty-btn" onclick="changeCartLine(${i},1)">+</button>
       </div>
     </div>`).join("") : `<div class="empty-state"><span class="material-symbols-rounded">shopping_cart</span><div>Your cart is empty.</div></div>`;
   document.getElementById("cart-subtotal").textContent = money(cartSubtotal());
@@ -1607,7 +1754,7 @@ async function goToCheckout() {
 // -------------------------------------------------------------- Checkout --
 function renderCheckoutItems() {
   document.getElementById("checkout-items").innerHTML = CART.map(c => `
-    <div class="summary-row"><span>${c.qty}× ${escapeHtml(c.product.name)}</span><span>${money(c.product.price * c.qty)}</span></div>
+    <div class="summary-row"><span>${c.qty}× ${escapeHtml(c.product.name)}${c.variants ? ` <small style="color:var(--gray-600)">(${escapeHtml(variantText(c.variants))})</small>` : ""}${c.notes ? `<br><small style="color:var(--gray-600)">Note: ${escapeHtml(c.notes)}</small>` : ""}</span><span>${money(c.product.price * c.qty)}</span></div>
   `).join("");
   document.getElementById("cs-subtotal").textContent = money(cartSubtotal());
   document.getElementById("cs-total").textContent = money(cartSubtotal());
@@ -1663,7 +1810,7 @@ async function fetchQuote() {
     const quote = await api("/api/orders/quote", { method: "POST", body: JSON.stringify({
       order_type: "store_order",
       store_id: CART_STORE.id,
-      items: CART.map(c => ({ product_id: c.product.id, quantity: c.qty })),
+      items: CART.map(c => ({ product_id: c.product.id, quantity: c.qty, selected_variants: c.variants || undefined, notes: c.notes || undefined })),
       dropoff_address_id: SELECTED_ADDRESS.id,
     })});
     CURRENT_QUOTE = quote;
@@ -1688,7 +1835,7 @@ async function placeOrder() {
     const order = await api("/api/orders", { method: "POST", body: JSON.stringify({
       order_type: "store_order",
       store_id: CART_STORE.id,
-      items: CART.map(c => ({ product_id: c.product.id, quantity: c.qty })),
+      items: CART.map(c => ({ product_id: c.product.id, quantity: c.qty, selected_variants: c.variants || undefined, notes: c.notes || undefined })),
       dropoff_address_id: SELECTED_ADDRESS.id,
       payment_method: PAYMENT_METHOD,
       promo_code: promo || undefined,
