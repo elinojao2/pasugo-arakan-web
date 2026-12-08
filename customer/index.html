@@ -162,7 +162,8 @@
   .chip{display:inline-block;padding:3px 10px;border-radius:20px;font-size:10.5px;font-weight:700;}
   .chip.pending{background:var(--amber-tint);color:#92400E;} .chip.accepted{background:var(--blue-tint);color:var(--blue);}
   .chip.picked_up,.chip.on_the_way,.chip.arrived,.chip.shopping{background:var(--blue-tint);color:var(--blue);}
-  .chip.delivered{background:var(--green-tint);color:var(--green-dark);} .chip.cancelled{background:var(--red-tint);color:var(--red);}
+  .chip.delivered{background:var(--green-tint);color:var(--green-dark);} .chip.cancelled,.chip.failed_to_deliver{background:var(--red-tint);color:var(--red);}
+  .chip.confirmed,.chip.preparing,.chip.ready_for_pickup,.chip.assigned{background:var(--blue-tint);color:var(--blue);}
 
   .toast-stack{position:fixed;bottom:20px;right:20px;z-index:200;display:flex;flex-direction:column;gap:8px;}
   .toast{background:var(--ink);color:#fff;padding:12px 16px;border-radius:10px;font-size:12.5px;box-shadow:var(--shadow);
@@ -170,7 +171,7 @@
   .toast.err{background:var(--red);}
   @keyframes toastin{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);}}
 
-  /* ---------- Services (Pasabuy / Courier / Pa Angkas) ---------- */
+  /* ---------- Services (Pasabuy / Bills / Errand / Pa Angkas) ---------- */
   .service-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:30px;}
   .service-card{background:#fff;border:1.5px solid var(--gray-200);border-radius:14px;padding:16px 12px;text-align:center;cursor:pointer;transition:.15s;}
   .service-card:hover{border-color:var(--green);box-shadow:var(--shadow);}
@@ -451,10 +452,11 @@
         <div class="status-track" id="status-track"></div>
         <div id="tracking-map"></div>
         <div id="track-rider-card"></div>
+        <div id="track-actions"></div>
       </div>
     </div>
 
-    <!-- ---------------- BOOKING (Pasabuy / Courier / Pa Angkas) ---------------- -->
+    <!-- ---------------- BOOKING (Pasabuy / Bills / Errand / Pa Angkas) ---------------- -->
     <div class="view" id="view-booking">
       <button class="btn btn-ghost btn-sm" onclick="navigate('home')" style="margin-bottom:14px">
         <span class="material-symbols-rounded" style="font-size:16px">arrow_back</span> Back
@@ -495,22 +497,6 @@
             <input id="bk-errand-budget" type="number" placeholder="Leave blank if the errand does not involve spending money" oninput="fetchBookingQuote()" style="width:100%;padding:10px;border:1.5px solid var(--gray-200);border-radius:10px">
           </div>
 
-          <!-- Courier fields -->
-          <div class="card" id="bk-courier-fields" style="display:none">
-            <div style="font-weight:700;font-size:13.5px;margin-bottom:8px">Receiver name</div>
-            <input id="bk-receiver-name" style="width:100%;padding:10px;border:1.5px solid var(--gray-200);border-radius:10px;margin-bottom:14px">
-            <div style="font-weight:700;font-size:13.5px;margin-bottom:8px">Receiver mobile number</div>
-            <input id="bk-receiver-number" placeholder="09XXXXXXXXX" style="width:100%;padding:10px;border:1.5px solid var(--gray-200);border-radius:10px;margin-bottom:14px">
-            <div style="font-weight:700;font-size:13.5px;margin-bottom:8px">Item description</div>
-            <textarea id="bk-item-desc" rows="2" style="width:100%;padding:10px;border:1.5px solid var(--gray-200);border-radius:10px;font-family:inherit;margin-bottom:14px"></textarea>
-            <div style="font-weight:700;font-size:13.5px;margin-bottom:8px">Package size</div>
-            <select id="bk-package-size" style="width:100%;padding:10px;border:1.5px solid var(--gray-200);border-radius:10px;margin-bottom:14px">
-              <option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option>
-            </select>
-            <div style="font-weight:700;font-size:13.5px;margin-bottom:8px">Approx. weight (kg, optional)</div>
-            <input id="bk-weight" type="number" style="width:100%;padding:10px;border:1.5px solid var(--gray-200);border-radius:10px">
-          </div>
-
           <!-- Pa Angkas fields -->
           <div class="card" id="bk-angkas-fields" style="display:none">
             <div style="font-weight:700;font-size:13.5px;margin-bottom:8px">Number of passengers</div>
@@ -523,7 +509,7 @@
             <textarea id="bk-notes" rows="2" placeholder="e.g. Wearing a red jacket, waiting by the tricycle stand" style="width:100%;padding:10px;border:1.5px solid var(--gray-200);border-radius:10px;font-family:inherit"></textarea>
           </div>
 
-          <!-- Shared: pickup location (courier & pa_angkas only) -->
+          <!-- Shared: pickup location (Pa Angkas only) -->
           <div class="card" id="bk-pickup-card">
             <div id="bk-pickup-label" style="font-weight:700;font-size:13.5px;margin-bottom:8px">Pickup address</div>
             <div style="position:relative"><input id="bk-pickup-address" placeholder="Where should the rider pick up?" autocomplete="off" style="width:100%;padding:10px;border:1.5px solid var(--gray-200);border-radius:10px"><div class="sg-list" id="bk-pickup-sg"></div></div>
@@ -1105,7 +1091,7 @@ async function tryRestoreSession() {
 // else in the app matters until it's off again. Also rechecked every
 // 30s so a user with the page already open gets caught too, not just
 // people loading it fresh. Also applies service availability
-// ("Available Soon" for Pasabuy/Courier/Pa Angkas) from the same call,
+// ("Available Soon" for Pabili/Pa Angkas) from the same call,
 // since it's the same endpoint either way.
 async function checkMaintenanceMode() {
   try {
@@ -1670,8 +1656,15 @@ async function loadOrders() {
 }
 
 // --------------------------------------------------------- Order tracking --
-const STATUS_FLOW = ["pending", "accepted", "picked_up", "on_the_way", "delivered"];
-const STATUS_LABELS = { pending: "Placed", accepted: "Confirmed", picked_up: "Picked up", on_the_way: "On the way", delivered: "Delivered" };
+const STATUS_FLOW = ["pending", "confirmed", "assigned", "on_the_way", "delivered"];
+const STATUS_LABELS = { pending: "Placed", confirmed: "Confirmed", assigned: "Rider assigned", on_the_way: "On the way", delivered: "Delivered" };
+// Every status the server can send, mapped onto one of the five steps above.
+const STATUS_TO_STEP = {
+  pending: "pending", confirmed: "confirmed", preparing: "confirmed", ready_for_pickup: "confirmed",
+  assigned: "assigned", shopping: "assigned", picked_up: "on_the_way", on_the_way: "on_the_way",
+  arrived: "on_the_way", delivered: "delivered",
+};
+const CANCELLABLE = ["pending", "confirmed", "preparing", "ready_for_pickup", "assigned", "shopping"];
 
 function openTracking(id) {
   TRACK_ORDER_ID = id;
@@ -1687,22 +1680,49 @@ async function loadTrackingOrder(isFirstLoad) {
     document.getElementById("track-order-number").textContent = `Order #${o.order_number}`;
     document.getElementById("track-order-meta").textContent = `${dt(o.placed_at)} · ${(o.order_type||'').replace('_',' ')}`;
     document.getElementById("track-status-chip").innerHTML = chip(o.status);
-    renderStatusTrack(o.status);
-    renderTrackingMap(o);
+    renderStatusTrack(o.status, o);
     renderRiderCard(o);
-    if (o.status === "delivered" || o.status === "cancelled") { clearInterval(TRACK_TIMER); TRACK_TIMER = null; }
+    renderTrackingActions(o);
+    renderTrackingMap(o);   // last: if the map can't load, everything above still shows
+    if (o.status === "delivered" || o.status === "cancelled" || o.status === "failed_to_deliver") { clearInterval(TRACK_TIMER); TRACK_TIMER = null; }
   } catch (e) { if (isFirstLoad) showToast(e.message, true); }
 }
 
-function renderStatusTrack(status) {
+function renderStatusTrack(status, order) {
+  const track = document.getElementById("status-track");
   if (status === "cancelled") {
-    document.getElementById("status-track").innerHTML = `<div style="text-align:center;color:var(--red);font-weight:700;font-size:13px;width:100%">This order was cancelled.</div>`;
+    const why = order && order.cancellation_reason ? `<div style="font-weight:500;color:var(--ink-2);margin-top:4px">${escapeHtml(order.cancellation_reason)}</div>` : "";
+    track.innerHTML = `<div style="text-align:center;color:var(--red);font-weight:700;font-size:13px;width:100%">This order was cancelled.${why}</div>`;
     return;
   }
-  const idx = STATUS_FLOW.indexOf(status === "shopping" ? "accepted" : status === "arrived" ? "on_the_way" : status);
+  if (status === "failed_to_deliver") {
+    track.innerHTML = `<div style="text-align:center;color:var(--red);font-weight:700;font-size:13px;width:100%">We could not complete this delivery. Please contact support.</div>`;
+    return;
+  }
+  const idx = STATUS_FLOW.indexOf(STATUS_TO_STEP[status] || "pending");
   document.getElementById("status-track").innerHTML = STATUS_FLOW.map((s, i) => `
     <div class="status-step ${i <= idx ? 'done' : ''}"><div class="dot"></div><div class="label">${STATUS_LABELS[s]}</div></div>
   `).join("");
+}
+
+function renderTrackingActions(o) {
+  const el = document.getElementById("track-actions");
+  if (!el) return;
+  el.innerHTML = CANCELLABLE.includes(o.status)
+    ? `<div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--gray-200)">
+         <button class="btn btn-danger btn-sm" onclick="cancelMyOrder(${o.id})"><span class="material-symbols-rounded" style="font-size:16px">cancel</span> Cancel order</button>
+       </div>`
+    : "";
+}
+
+async function cancelMyOrder(id) {
+  if (!confirm("Cancel this order? This cannot be undone.")) return;
+  const reason = prompt("Why are you cancelling? (optional)", "") || "";
+  try {
+    await api(`/api/orders/${id}/cancel`, { method: "POST", body: JSON.stringify({ reason: reason.trim() || undefined }) });
+    showToast("Order cancelled");
+    loadTrackingOrder(false);
+  } catch (e) { showToast(e.message, true); }
 }
 
 function renderRiderCard(o) {
@@ -1725,7 +1745,9 @@ function renderRiderCard(o) {
 function renderTrackingMap(o) {
   const mapEl = document.getElementById("tracking-map");
   const dropoff = o.dropoff_snapshot && o.dropoff_snapshot.lat ? { lat: o.dropoff_snapshot.lat, lng: o.dropoff_snapshot.lng } : null;
-  const pickup = o.store ? { lat: o.store.lat, lng: o.store.lng } : null;
+  const svc = o.order_type && o[o.order_type] && typeof o[o.order_type] === "object" ? o[o.order_type] : null;
+  const pickup = o.store ? { lat: o.store.lat, lng: o.store.lng }
+    : (svc && svc.pickup_lat != null ? { lat: svc.pickup_lat, lng: svc.pickup_lng } : null);
   const rider = o.delivery && o.delivery.current_lat ? { lat: o.delivery.current_lat, lng: o.delivery.current_lng } : null;
   const points = [pickup, dropoff, rider].filter(Boolean);
   if (points.length === 0) { mapEl.innerHTML = `<div class="empty-state"><span class="material-symbols-rounded">map</span><div>Map unavailable yet.</div></div>`; return; }
@@ -1800,7 +1822,7 @@ async function updateAndVerifyMobile() {
 }
 
 // ======================================================= BOOKING FLOWS ==
-// Pasabuy / Courier / Pa Angkas share the same pickup+dropoff+quote+submit
+// Pasabuy / Bills / Errand / Pa Angkas share the same pickup+dropoff+quote+submit
 // shape, so one dynamic view (rather than three near-duplicate ones)
 // handles all three, matching what the backend's /api/orders and
 // /api/orders/quote already support via order_type.
@@ -1830,18 +1852,16 @@ async function openBooking(type) {
   document.getElementById("bk-pasabuy-fields").style.display = type === "pasabuy" ? "block" : "none";
   document.getElementById("bk-bills_payment-fields").style.display = type === "bills_payment" ? "block" : "none";
   document.getElementById("bk-errand-fields").style.display = type === "errand" ? "block" : "none";
-  document.getElementById("bk-courier-fields").style.display = type === "courier" ? "block" : "none";
   document.getElementById("bk-angkas-fields").style.display = type === "pa_angkas" ? "block" : "none";
   const isPasugo = type === "pasabuy" || type === "bills_payment" || type === "errand";
   document.getElementById("bk-delivery-label").textContent = isPasugo ? "Concierge Fee (Bayad sa Pag-asikaso)" : "Delivery fee";
-  const titles = { pasabuy: "Pabili - Buy Anything", bills_payment: "Bills Payment", errand: "Errand", courier: "Book a courier", pa_angkas: "Pa Angkas" };
+  const titles = { pasabuy: "Pabili - Buy Anything", bills_payment: "Bills Payment", errand: "Errand", pa_angkas: "Pa Angkas" };
   document.getElementById("booking-title").textContent = titles[type];
   document.getElementById("bk-dropoff-label").textContent = type === "pa_angkas" ? "Drop-off (your destination)" : "Deliver to";
   const pickupLabels = {
     pasabuy: "Store location (required - needed to calculate the fee accurately)",
     bills_payment: "Payment center location (required - needed to calculate the fee accurately)",
     errand: "Errand location (required - needed to calculate the fee accurately)",
-    courier: "Pickup address",
     pa_angkas: "Where should we pick you up?",
   };
   document.getElementById("bk-pickup-label").textContent = pickupLabels[type];
@@ -1864,11 +1884,6 @@ async function openBooking(type) {
   } else if (type === "errand") {
     document.getElementById("bk-errand-description").value = "";
     document.getElementById("bk-errand-budget").value = "";
-  } else if (type === "courier") {
-    document.getElementById("bk-receiver-name").value = "";
-    document.getElementById("bk-receiver-number").value = "";
-    document.getElementById("bk-item-desc").value = "";
-    document.getElementById("bk-weight").value = "";
   } else if (type === "pa_angkas") {
     document.getElementById("bk-passenger-count").textContent = "1";
     document.getElementById("bk-notes").value = "";
@@ -2166,8 +2181,6 @@ async function fetchBookingQuote() {
       const budget = parseFloat(document.getElementById("bk-errand-budget").value);
       if (budget) body.errand_budget = budget;
       body.errand_pickup_lat = BK_PICKUP_LAT; body.errand_pickup_lng = BK_PICKUP_LNG;
-    } else if (BK_TYPE === "courier") {
-      body.courier_pickup_lat = BK_PICKUP_LAT; body.courier_pickup_lng = BK_PICKUP_LNG;
     } else if (BK_TYPE === "pa_angkas") {
       body.angkas_pickup_lat = BK_PICKUP_LAT; body.angkas_pickup_lng = BK_PICKUP_LNG;
     }
@@ -2228,21 +2241,6 @@ async function submitBooking() {
       const budget = parseFloat(document.getElementById("bk-errand-budget").value);
       if (budget) body.errand_budget = budget;
       body.errand_pickup_lat = BK_PICKUP_LAT; body.errand_pickup_lng = BK_PICKUP_LNG;
-    } else if (BK_TYPE === "courier") {
-      const pickupAddr = document.getElementById("bk-pickup-address").value.trim();
-      const receiverName = document.getElementById("bk-receiver-name").value.trim();
-      const receiverNumber = document.getElementById("bk-receiver-number").value.trim();
-      const itemDesc = document.getElementById("bk-item-desc").value.trim();
-      if (!pickupAddr || BK_PICKUP_LAT == null) { showToast("Set the pickup location.", true); btn.disabled = false; return; }
-      if (!receiverName || !receiverNumber || !itemDesc) { showToast("Fill in receiver details and item description.", true); btn.disabled = false; return; }
-      body.courier_pickup_address = pickupAddr;
-      body.courier_pickup_lat = BK_PICKUP_LAT; body.courier_pickup_lng = BK_PICKUP_LNG;
-      body.courier_receiver_name = receiverName;
-      body.courier_receiver_number = receiverNumber;
-      body.courier_item_description = itemDesc;
-      body.courier_package_size = document.getElementById("bk-package-size").value;
-      const weight = parseFloat(document.getElementById("bk-weight").value);
-      if (weight) body.courier_package_weight_kg = weight;
     } else if (BK_TYPE === "pa_angkas") {
       const pickupAddr = document.getElementById("bk-pickup-address").value.trim();
       if (!pickupAddr || BK_PICKUP_LAT == null) { showToast("Set your pickup point.", true); btn.disabled = false; return; }
