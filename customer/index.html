@@ -456,9 +456,9 @@
             <div id="guest-loc" style="font-size:12px;color:var(--gray-600);margin-bottom:8px">Finding your location...</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn btn-outline btn-sm" id="guest-gps-btn" onclick="captureGuestGps()"><span class="material-symbols-rounded" style="font-size:15px">my_location</span> <span>Use my current location</span></button>
-              <button class="btn btn-ghost btn-sm" id="guest-loc-btn" onclick="openGuestLocation()" style="display:none">Add landmark / adjust pin</button>
             </div>
-            <p style="font-size:11px;color:var(--gray-600);margin:8px 0 0;line-height:1.5">For safe delivery, your order goes to where you are right now. You can only nudge the pin a few meters (for example, to your gate).</p>
+            <div class="field" style="margin-top:12px"><label>Landmark (optional)</label><input id="guest-landmark" maxlength="120" placeholder="e.g. beside the blue gate"></div>
+            <p style="font-size:11px;color:var(--gray-600);margin:0;line-height:1.5">For safe delivery, your order goes to where your device is right now. The location is detected automatically and cannot be changed.</p>
             <div style="text-align:center;margin-top:14px"><a onclick="closeCart();requireLogin(goToCheckout)" style="font-size:12px;color:var(--green-dark);font-weight:600;cursor:pointer">Already have an account? Sign in</a></div>
           </div>
           <div class="card" id="addr-card">
@@ -3099,23 +3099,16 @@ async function captureGuestGps() {
   GUEST_GPS = { lat: r.lat, lng: r.lng };
   USER_LAT = r.lat; USER_LNG = r.lng;
   GUEST_ADDR = { label: "Home", recipient_name: document.getElementById("guest-name").value.trim(), contact_number: cleanPhone(document.getElementById("guest-mobile").value),
-    barangay: (GUEST_ADDR && GUEST_ADDR.barangay) || "", street: (GUEST_ADDR && GUEST_ADDR.street) || "", landmark: (GUEST_ADDR && GUEST_ADDR.landmark) || null, lat: r.lat, lng: r.lng };
+    barangay: "", street: "", landmark: null, lat: r.lat, lng: r.lng };
   renderGuestLocation(); fetchGuestQuote();
 }
 function renderGuestLocation(errMsg) {
   const el = document.getElementById("guest-loc");
-  const adj = document.getElementById("guest-loc-btn");
-  if (errMsg) { el.style.color = "var(--red)"; el.textContent = errMsg; adj.style.display = "none"; document.getElementById("guest-gps-btn").style.display = ""; return; }
+  if (errMsg) { el.style.color = "var(--red)"; el.textContent = errMsg; document.getElementById("guest-gps-btn").style.display = ""; return; }
   el.style.color = "var(--gray-600)";
-  if (!GUEST_ADDR) { el.textContent = "Finding your location..."; adj.style.display = "none"; return; }
-  el.innerHTML = `<b style="color:var(--green-dark)">&#10003; Using your current location</b><br>${escapeHtml([GUEST_ADDR.street, GUEST_ADDR.barangay].filter(Boolean).join(", "))}${GUEST_ADDR.landmark ? `${GUEST_ADDR.street || GUEST_ADDR.barangay ? "<br>" : ""}Landmark: ${escapeHtml(GUEST_ADDR.landmark)}` : ""}`;
-  adj.style.display = ""; document.getElementById("guest-gps-btn").style.display = "none";
-}
-function openGuestLocation() {
-  if (!GUEST_GPS) { captureGuestGps(); return; }
-  const name = document.getElementById("guest-name").value.trim();
-  const mobile = cleanPhone(document.getElementById("guest-mobile").value);
-  openAddAddress({ ...GUEST_ADDR, id: null, recipient_name: GUEST_ADDR.recipient_name || name, contact_number: GUEST_ADDR.contact_number || mobile });
+  if (!GUEST_ADDR) { el.textContent = "Finding your location..."; return; }
+  el.innerHTML = `<b style="color:var(--green-dark)">&#10003; Using your current location</b>`;
+  document.getElementById("guest-gps-btn").style.display = "none";
 }
 async function fetchGuestQuote() {
   if (!GUEST_ADDR || CART.length === 0 || !CART_STORE) return;
@@ -3142,7 +3135,8 @@ async function startGuestOrder() {
   if (name.length < 2) { showToast("Enter your full name.", true); return; }
   if (!validPhone(mobile)) { showToast("Enter a valid mobile number, like 09123456789.", true); return; }
   if (!GUEST_GPS || !GUEST_ADDR) { showToast("Allow location so we can deliver to where you are.", true); captureGuestGps(); return; }
-  if (!pinWithinLimit(GUEST_ADDR)) { showToast(`Your pin must stay within ${GUEST_MAX_M} m of your current location.`, true); return; }
+  GUEST_ADDR.lat = GUEST_GPS.lat; GUEST_ADDR.lng = GUEST_GPS.lng;       // always the detected position
+  GUEST_ADDR.landmark = document.getElementById("guest-landmark").value.trim() || null;
   const btn = document.getElementById("place-order-btn");
   btn.disabled = true; btn.textContent = "Sending code...";
   try {
