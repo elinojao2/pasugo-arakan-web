@@ -3168,7 +3168,7 @@ async function loadAllMerchants() {
       <tr class="clickable-row" onclick="openMerchantDetail(${m.id})">
         <td class="cell-strong">${escapeHtml(m.business_name)}</td>
         <td class="cell-sub">${escapeHtml(m.owner_name)}</td>
-        <td>${chip(m.approval_status)}</td>
+        <td>${chip(m.approval_status)}${m.is_hidden ? ' <span class="chip suspended">Hidden</span>' : ""}</td>
         <td class="cell-sub">${m.store_count}</td>
         <td class="cell-sub">${m.total_orders}</td>
         <td>${money(m.gross_revenue)}</td>
@@ -3194,6 +3194,7 @@ function openMerchantDetail(id) {
         <button class="btn btn-primary btn-sm" style="margin-left:6px;padding:4px 10px" onclick="saveMerchantCommission(${m.id})">Save</button>
       </div></div>
       <div><div class="detail-label">Stores</div><div class="detail-value">${m.store_count}</div></div>
+      <div><div class="detail-label">Customer visibility</div><div class="detail-value">${m.approval_status === "approved" ? (m.is_hidden ? '<span class="chip suspended">Hidden</span>' : '<span class="chip approved">Visible</span>') + ` <button class="btn btn-ghost btn-sm" style="margin-left:6px" onclick="setMerchantVisible(${m.id}, ${m.is_hidden ? "true" : "false"})">${m.is_hidden ? "Show to customers" : "Hide from customers"}</button>` : "Only approved merchants can be hidden"}</div></div>
     </div>
     <p style="font-size:11px;color:var(--gray-600);margin-top:6px">New merchants inherit the platform-wide default rate (set in Settings) automatically — this only overrides this one merchant specifically.</p>
     <div class="section-title" style="margin-top:20px"><h2 style="font-size:14px">Earnings</h2></div>
@@ -3228,6 +3229,17 @@ async function saveMerchantCommission(id) {
   } catch (e) { showToast(e.message, true); }
 }
 
+async function setMerchantVisible(id, visible) {
+  const m = ALL_MERCHANTS_CACHE[id];
+  const name = m ? m.business_name : "this merchant";
+  if (!visible && !confirm("Hide " + name + " from customers? Their stores disappear from the app and no new orders can be placed. Orders already in progress continue.")) return;
+  try {
+    await api(`/api/admin/merchants/${id}/visibility`, { method: "PUT", body: JSON.stringify({ visible }) });
+    showToast(visible ? "Merchant is visible to customers again" : "Merchant hidden from customers");
+    await loadAllMerchants();
+    if (ALL_MERCHANTS_CACHE[id]) openMerchantDetail(id);
+  } catch (e) { showToast(e.message, true); }
+}
 async function approveMerchant(id) {
   try { await api(`/api/admin/merchants/${id}/approve`, { method: "POST" }); showToast("Merchant approved"); loadPendingMerchants(); loadBadges(); }
   catch (e) { showToast(e.message, true); }
