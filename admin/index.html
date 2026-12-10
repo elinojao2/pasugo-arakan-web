@@ -1797,7 +1797,7 @@ td.row-actions{display:table-cell;text-align:right;white-space:nowrap;} td.row-a
     <input type="hidden" id="dpm-id">
     <div class="field"><label>Product name</label><input id="dpm-name" maxlength="150" placeholder="e.g. Chicken Adobo"></div>
     <div class="form-row">
-      <div class="field"><label>Price (₱)</label><input id="dpm-price" type="number" min="0" step="0.5" placeholder="0.00"></div>
+      <div class="field"><label>Price (₱)</label><input id="dpm-price" type="number" min="0" step="0.5" placeholder="Leave blank if not set yet"></div>
       <div class="field"><label>Stock</label><input id="dpm-stock" type="number" min="0" step="1" value="100"></div>
     </div>
     <div class="field"><label>Menu section</label>
@@ -2468,15 +2468,15 @@ function renderDirectProducts() {
     : '<span class="cell-sub">No menu sections yet. Sections are optional; they group products on the store page.</span>';
   const tb = document.getElementById("ds-products-tbody");
   tb.innerHTML = DS_PRODUCTS.length ? DS_PRODUCTS.map(p => {
-    const on = p.is_available && p.is_active;
+    const on = p.is_available && p.is_active; const noPrice = !(Number(p.price) > 0);
     const img = p.images && p.images[0];
     return `<tr>
       <td><div class="prod-cell"><div class="thumb" style="${img ? "background-image:" + cssUrl(img) : ""}">${img ? "" : '<span class="material-symbols-rounded" style="font-size:20px">image</span>'}</div>
         <div><div class="cell-strong">${escapeHtml(p.name)}</div>${p.description ? `<div class="cell-sub">${escapeHtml(p.description.length > 70 ? p.description.slice(0, 70) + "…" : p.description)}</div>` : ""}</div></div></td>
       <td>${escapeHtml(secName(p.menu_category_id))}</td>
-      <td class="cell-strong">${money(p.price)}</td>
+      <td class="cell-strong">${noPrice ? '<span class="cell-sub" style="color:#b45309">No price yet</span>' : money(p.price)}</td>
       <td>${p.stock ?? "—"}</td>
-      <td><label class="sw"><input type="checkbox" ${on ? "checked" : ""} onchange="toggleDirectProduct(${p.id}, this.checked)"><i></i></label></td>
+      <td><label class="sw"><input type="checkbox" ${on ? "checked" : ""} ${noPrice ? "disabled title=\"Set a price to show this product to customers\"" : ""} onchange="toggleDirectProduct(${p.id}, this.checked)"><i></i></label></td>
       <td class="row-actions">
         <button class="btn btn-ghost btn-sm" onclick="openDirectProductModal(${p.id})">Edit</button>
         <button class="btn btn-danger btn-sm" onclick="deleteDirectProduct(${p.id})" title="Delete"><span class="material-symbols-rounded" style="font-size:16px">delete</span></button>
@@ -2508,7 +2508,7 @@ function openDirectProductModal(id) {
   document.getElementById("dpm-store").textContent = DS_CURRENT ? "In " + DS_CURRENT.name : "";
   document.getElementById("dpm-id").value = p ? p.id : "";
   document.getElementById("dpm-name").value = p ? p.name : "";
-  document.getElementById("dpm-price").value = p ? p.price : "";
+  document.getElementById("dpm-price").value = p && Number(p.price) > 0 ? p.price : "";
   document.getElementById("dpm-stock").value = p ? (p.stock ?? 0) : 100;
   document.getElementById("dpm-desc").value = p ? (p.description || "") : "";
   _dpmOrigImg = p && p.images && p.images[0] ? p.images[0] : "";
@@ -2523,7 +2523,7 @@ function openDirectProductModal(id) {
 async function saveDirectProduct() {
   const id = document.getElementById("dpm-id").value;
   const name = document.getElementById("dpm-name").value.trim();
-  const price = parseFloat(document.getElementById("dpm-price").value);
+  const priceRaw = document.getElementById("dpm-price").value.trim(); const price = priceRaw === "" ? 0 : parseFloat(priceRaw);
   const stock = parseInt(document.getElementById("dpm-stock").value);
   if (!name) return showToast("Enter the product name.", true);
   if (!isFinite(price) || price < 0) return showToast("Enter a valid price.", true);
@@ -2543,7 +2543,7 @@ async function saveDirectProduct() {
     if (!id) body.image_urls = img ? [img] : [];
     else if (img !== _dpmOrigImg) body.image_urls = img ? [img] : [];
     await api(id ? `/api/admin/direct-products/${id}` : `/api/admin/direct-stores/${DS_CURRENT.id}/products`, { method: id ? "PUT" : "POST", body: JSON.stringify(body) });
-    showToast(id ? "Product updated" : "Product added"); closeModal("modal-direct-product"); loadDirectProducts(); loadDirectStores();
+    showToast(id ? "Product updated" : (priceRaw === "" ? "Product added. It stays hidden until you set a price." : "Product added")); closeModal("modal-direct-product"); loadDirectProducts(); loadDirectStores();
   } catch (e) { showToast(e.message, true); } finally { btn.disabled = false; }
 }
 
