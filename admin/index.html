@@ -1208,6 +1208,7 @@ td.row-actions{display:table-cell;text-align:right;white-space:nowrap;} td.row-a
           </div>
         </div>
         <div id="area-teams-list"></div>
+        <div id="area-riders-box"></div>
       </div>
 
             <!-- ---------------- SERVICE REQUESTS ---------------- -->
@@ -3645,7 +3646,7 @@ async function loadAreaTeams() {
   if (!box) return;
   try { AREA_TEAMS = await api("/api/admin/teams"); }
   catch (e) { box.innerHTML = `<div class="card cell-sub">Could not load Area Teams: ${escapeHtml(e.message)}</div>`; return; }
-  if (!AREA_TEAMS.length) { box.innerHTML = `<div class="card cell-sub">No Area Teams yet. Direct stores are handled from the admin app. Create a Team to hand a town to a local operator.</div>`; return; }
+  if (!AREA_TEAMS.length) { box.innerHTML = `<div class="card cell-sub">No Area Teams yet. Direct stores are handled from the admin app. Create a Team to hand a town to a local operator.</div>`; loadAreaRiders(); return; }
   box.innerHTML = AREA_TEAMS.map(t => `
     <div class="card" style="margin-bottom:12px">
       <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
@@ -3667,6 +3668,43 @@ async function loadAreaTeams() {
       </div>
       <div class="cell-sub" style="margin-top:8px">${t.store_names.length ? "Stores: " + t.store_names.map(escapeHtml).join(", ") : "No stores inside this area yet."}</div>
     </div>`).join("");
+  loadAreaRiders();
+}
+
+// Which Team each rider belongs to. Riders pick a Team when they apply; only
+// the main admin can change it here (and only the main admin approves riders).
+async function loadAreaRiders() {
+  const box = document.getElementById("area-riders-box");
+  if (!box) return;
+  let riders = [];
+  try { riders = await api("/api/admin/riders"); }
+  catch (e) { box.innerHTML = ""; return; }
+  if (!Array.isArray(riders) || !riders.length) { box.innerHTML = ""; return; }
+  const order = { pending: 0, approved: 1, rejected: 2 };
+  riders.sort((a, b) => (order[a.approval_status] ?? 3) - (order[b.approval_status] ?? 3) || (a.full_name || "").localeCompare(b.full_name || ""));
+  const opts = sel => `<option value="">No Team (Pasugo main)</option>` +
+    AREA_TEAMS.map(t => `<option value="${t.id}" ${sel === t.id ? "selected" : ""}>${escapeHtml(t.name)}</option>`).join("");
+  box.innerHTML = `
+    <div class="section-title" style="margin-top:22px"><h2>Riders and their Team</h2></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Rider</th><th>Mobile</th><th>Status</th><th>Team</th></tr></thead>
+      <tbody>${riders.map(r => `
+        <tr>
+          <td class="cell-strong">${escapeHtml(r.full_name || "Rider")}</td>
+          <td class="cell-sub">${escapeHtml(r.mobile_number || "—")}</td>
+          <td>${chip(r.approval_status)}</td>
+          <td><select onchange="setRiderTeam(${r.id}, this.value)" style="max-width:220px">${opts(r.team_id)}</select></td>
+        </tr>`).join("")}
+      </tbody>
+    </table></div>`;
+}
+
+async function setRiderTeam(riderId, teamId) {
+  try {
+    await api("/api/admin/riders/" + riderId + "/team", { method: "PUT", body: JSON.stringify({ team_id: teamId ? parseInt(teamId, 10) : null }) });
+    showToast("Rider's Team updated.");
+    await loadAreaTeams();
+  } catch (e) { showToast(e.message, true); loadAreaRiders(); }
 }
 
 function _ensureAreaTeamModal() {
