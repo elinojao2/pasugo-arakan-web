@@ -1815,6 +1815,19 @@ td.row-actions{display:table-cell;text-align:right;white-space:nowrap;} td.row-a
       <div id="dpm-newsec-wrap" style="display:none;margin-top:8px"><input id="dpm-newsec" maxlength="60" placeholder="New section name, e.g. Meals" style="width:100%;padding:8px 12px;border:1px solid #D0D5DD;border-radius:8px;min-height:38px"></div>
     </div>
     <div class="field"><label>Description <span style="font-weight:400;color:var(--faint)">(optional)</span></label><textarea id="dpm-desc"></textarea></div>
+    <div class="field"><label>Sizes <span style="font-weight:400;color:var(--faint)">(optional, e.g. Regular / Medium / Large, each with its own price)</span></label>
+      <div id="dpm-sizes"></div>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="dpmAddSize()">+ Add size</button>
+      <div class="cell-sub" style="margin-top:6px">With sizes, the Price above is not used. The cheapest size is shown to customers as the “from” price.</div>
+    </div>
+    <div class="field"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="dpm-combo-on" onchange="dpmComboToggle()"> Offer a Combo meal <span style="font-weight:400;color:var(--faint)">(customer chooses Solo or Combo)</span></label>
+      <div id="dpm-combo-box" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--gray-200,#e4e7ec);border-radius:10px">
+        <div class="field" style="margin-bottom:10px"><label>Combo extra price (₱)</label><input id="dpm-combo-add" type="number" min="0" step="0.5" placeholder="Added to the price when Combo is chosen"></div>
+        <div id="dpm-combo-slots"></div>
+        <button class="btn btn-ghost btn-sm" type="button" onclick="dpmAddSlot()">+ Add a combo choice (e.g. Choose a drink)</button>
+        <div class="cell-sub" style="margin-top:6px">For each choice, tick the items from this store the customer can pick from.</div>
+      </div>
+    </div>
     <div class="field"><label>Photo</label>
       <div class="photo-pick"><div class="preview" id="dpm-img-prev"><span class="material-symbols-rounded">image</span></div>
         <div><input type="file" accept="image/*" id="dpm-img-file" onchange="dsPickPhoto(this,'dpm-img')" style="display:none"><button class="btn btn-ghost btn-sm" type="button" onclick="document.getElementById('dpm-img-file').click()">Choose photo</button></div></div>
@@ -2484,7 +2497,7 @@ function renderDirectProducts() {
       <td><div class="prod-cell"><div class="thumb" style="${img ? "background-image:" + cssUrl(img) : ""}">${img ? "" : '<span class="material-symbols-rounded" style="font-size:20px">image</span>'}</div>
         <div><div class="cell-strong">${escapeHtml(p.name)}</div>${p.description ? `<div class="cell-sub">${escapeHtml(p.description.length > 70 ? p.description.slice(0, 70) + "…" : p.description)}</div>` : ""}</div></div></td>
       <td>${escapeHtml(secName(p.menu_category_id))}</td>
-      <td class="cell-strong">${noPrice ? '<span class="cell-sub" style="color:#b45309">No price yet</span>' : money(p.price)}</td>
+      <td class="cell-strong">${noPrice ? '<span class="cell-sub" style="color:#b45309">No price yet</span>' : (((p.meal_options_raw || {}).sizes || []).length > 1 ? "from " : "") + money(p.price)}${(p.meal_options_raw && ((p.meal_options_raw.sizes || []).length || (p.meal_options_raw.combo || {}).enabled)) ? `<div class="cell-sub">${((p.meal_options_raw.sizes || []).length ? p.meal_options_raw.sizes.length + " sizes" : "")}${((p.meal_options_raw.sizes || []).length && (p.meal_options_raw.combo || {}).enabled ? " · " : "")}${(p.meal_options_raw.combo || {}).enabled ? "Combo" : ""}</div>` : ""}</td>
       <td>${p.stock ?? "—"}</td>
       <td><label class="sw"><input type="checkbox" ${on ? "checked" : ""} ${noPrice ? "disabled title=\"Set a price to show this product to customers\"" : ""} onchange="toggleDirectProduct(${p.id}, this.checked)"><i></i></label></td>
       <td class="row-actions">
@@ -2528,7 +2541,67 @@ function openDirectProductModal(id) {
   sel.innerHTML = '<option value="">No section</option>' + DS_SECTIONS.map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join("") + '<option value="__new__">+ New section…</option>';
   sel.value = p && p.menu_category_id ? String(p.menu_category_id) : "";
   document.getElementById("dpm-newsec-wrap").style.display = "none"; document.getElementById("dpm-newsec").value = "";
+  const mo = (p && p.meal_options_raw) || {};
+  DPM_SIZES = (mo.sizes || []).map(s => ({ name: s.name, price: s.price }));
+  const cb = mo.combo || {};
+  document.getElementById("dpm-combo-on").checked = !!cb.enabled;
+  document.getElementById("dpm-combo-add").value = cb.enabled && cb.price_add ? cb.price_add : "";
+  DPM_SLOTS = (cb.slots || []).map(s => ({ label: s.label, ids: (s.product_ids || []).map(Number) }));
+  DPM_SELF = p ? p.id : null;
+  dpmRenderSizes(); dpmRenderSlots(); dpmComboToggle();
   openModal("modal-direct-product");
+}
+// Size / combo choices on an order line, e.g. "Size: Large · Meal: Combo · Drink: Coke"
+function variantLine(i) {
+  const sv = i && i.selected_variants;
+  if (!sv || typeof sv !== "object") return "";
+  const parts = Object.entries(sv).map(([k, v]) => escapeHtml(k) + ": " + escapeHtml(String(v)));
+  return parts.length ? `<div class="cell-sub" style="font-weight:400">${parts.join(" · ")}</div>` : "";
+}
+// ---- Sizes and Combo editor (inside the product form) ----
+let DPM_SIZES = [], DPM_SLOTS = [], DPM_SELF = null;
+function dpmAddSize() { DPM_SIZES.push({ name: "", price: "" }); dpmRenderSizes(); }
+function dpmRenderSizes() {
+  document.getElementById("dpm-sizes").innerHTML = DPM_SIZES.map((s, i) => `
+    <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center">
+      <input value="${escapeHtml(s.name)}" maxlength="30" placeholder="Size name, e.g. Large" oninput="DPM_SIZES[${i}].name=this.value" style="flex:1;padding:8px 12px;border:1px solid #D0D5DD;border-radius:8px;min-height:38px">
+      <input value="${escapeHtml(String(s.price))}" type="number" min="0" step="0.5" placeholder="Price ₱" oninput="DPM_SIZES[${i}].price=this.value" style="width:110px;padding:8px 12px;border:1px solid #D0D5DD;border-radius:8px;min-height:38px">
+      <button class="btn btn-danger btn-sm" type="button" onclick="DPM_SIZES.splice(${i},1);dpmRenderSizes()" title="Remove"><span class="material-symbols-rounded" style="font-size:16px">close</span></button>
+    </div>`).join("");
+}
+function dpmComboToggle() {
+  document.getElementById("dpm-combo-box").style.display = document.getElementById("dpm-combo-on").checked ? "block" : "none";
+}
+function dpmAddSlot() { DPM_SLOTS.push({ label: "", ids: [] }); dpmRenderSlots(); }
+function dpmToggleSlotItem(i, pid, on) {
+  const ids = DPM_SLOTS[i].ids; const k = ids.indexOf(pid);
+  if (on && k < 0) ids.push(pid); if (!on && k >= 0) ids.splice(k, 1);
+}
+function dpmRenderSlots() {
+  const others = (DS_PRODUCTS || []).filter(x => x.id !== DPM_SELF);
+  document.getElementById("dpm-combo-slots").innerHTML = DPM_SLOTS.map((sl, i) => `
+    <div style="border:1px solid #E4E7EC;border-radius:8px;padding:10px;margin-bottom:10px">
+      <div style="display:flex;gap:8px;margin-bottom:8px">
+        <input value="${escapeHtml(sl.label)}" maxlength="40" placeholder="Label, e.g. Choose a drink" oninput="DPM_SLOTS[${i}].label=this.value" style="flex:1;padding:8px 12px;border:1px solid #D0D5DD;border-radius:8px;min-height:38px">
+        <button class="btn btn-danger btn-sm" type="button" onclick="DPM_SLOTS.splice(${i},1);dpmRenderSlots()" title="Remove this choice"><span class="material-symbols-rounded" style="font-size:16px">close</span></button>
+      </div>
+      <div style="max-height:150px;overflow:auto;display:grid;gap:4px">${others.length ? others.map(o => `
+        <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;cursor:pointer"><input type="checkbox" ${sl.ids.includes(o.id) ? "checked" : ""} onchange="dpmToggleSlotItem(${i},${o.id},this.checked)"> ${escapeHtml(o.name)}</label>`).join("") : '<span class="cell-sub">Add other products to this store first.</span>'}</div>
+    </div>`).join("");
+}
+function dpmCollect() {
+  const sizes = DPM_SIZES.map(s => ({ name: String(s.name).trim(), price: parseFloat(s.price) })).filter(s => s.name || isFinite(s.price));
+  for (const s of sizes) { if (!s.name) throw new Error("Every size needs a name."); if (!isFinite(s.price) || s.price <= 0) throw new Error(`Enter a price for size “${s.name}”.`); }
+  const out = {};
+  if (sizes.length) out.sizes = sizes;
+  if (document.getElementById("dpm-combo-on").checked) {
+    const add = parseFloat(document.getElementById("dpm-combo-add").value || "0");
+    if (!isFinite(add) || add < 0) throw new Error("Enter a valid combo extra price.");
+    const slots = DPM_SLOTS.map(s => ({ label: String(s.label).trim(), product_ids: s.ids }));
+    for (const s of slots) { if (!s.label) throw new Error("Every combo choice needs a label."); if (!s.product_ids.length) throw new Error(`Tick at least one item for “${s.label}”.`); }
+    out.combo = { enabled: true, price_add: add, slots };
+  }
+  return Object.keys(out).length ? out : null;
 }
 async function saveDirectProduct() {
   const id = document.getElementById("dpm-id").value;
@@ -2538,6 +2611,8 @@ async function saveDirectProduct() {
   if (!name) return showToast("Enter the product name.", true);
   if (!isFinite(price) || price < 0) return showToast("Enter a valid price.", true);
   if (!isFinite(stock) || stock < 0) return showToast("Stock must be 0 or more.", true);
+  let mealOptions;
+  try { mealOptions = dpmCollect(); } catch (err) { return showToast(err.message, true); }
   const btn = document.getElementById("dpm-save"); btn.disabled = true;
   try {
     let section = document.getElementById("dpm-section").value;
@@ -2549,7 +2624,7 @@ async function saveDirectProduct() {
     }
     const img = document.getElementById("dpm-img").value;
     const body = { name, price, stock_quantity: stock, description: document.getElementById("dpm-desc").value.trim() || null,
-      menu_category_id: section ? parseInt(section) : null };
+      menu_category_id: section ? parseInt(section) : null, meal_options: mealOptions };
     if (!id) body.image_urls = img ? [img] : [];
     else if (img !== _dpmOrigImg) body.image_urls = img ? [img] : [];
     await api(id ? `/api/admin/direct-products/${id}` : `/api/admin/direct-stores/${DS_CURRENT.id}/products`, { method: id ? "PUT" : "POST", body: JSON.stringify(body) });
@@ -2591,7 +2666,7 @@ function renderDirectOrders() {
     const snap = o.dropoff_snapshot || {};
     const addr = [snap.street, snap.barangay, snap.landmark ? "near " + snap.landmark : null].filter(Boolean).join(", ");
     const rider = o.delivery && o.delivery.rider_name;
-    const items = (o.items || []).map(i => `<div class="it"><span>${i.quantity}× ${escapeHtml(i.product_name)}</span><b>${money(i.line_total)}</b></div>`).join("");
+    const items = (o.items || []).map(i => `<div class="it"><span>${i.quantity}× ${escapeHtml(i.product_name)}${variantLine(i)}</span><b>${money(i.line_total)}</b></div>`).join("");
     let note = "", actions = "";
     if (o.status === "pending" && o.awaiting === "rider") {
       note = `<div class="do-note warn"><span class="material-symbols-rounded">hourglass_top</span>Waiting for a rider to accept. If no rider accepts within 1 hour, this order cancels itself.</div>`;
@@ -2883,7 +2958,7 @@ async function openAdminOrderDetail(id) {
       html += `<div class="section-title"><h2 style="font-size:13px">Items</h2></div>`;
       html += o.items.map(i => `
         <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--gray-100);font-size:12.5px">
-          <span>${i.quantity}× ${escapeHtml(i.product_name)}</span><span class="cell-strong">${money(i.line_total)}</span>
+          <span>${i.quantity}× ${escapeHtml(i.product_name)}${variantLine(i)}</span><span class="cell-strong">${money(i.line_total)}</span>
         </div>`).join("");
     } else if (o.order_type === "pasabuy" && o.pasabuy) {
       html += `<div class="section-title"><h2 style="font-size:13px">Pabili details</h2></div>
