@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Teams · Pasugo Admin</title>
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F4F6F9;--surface:#fff;--line:#E4E8EE;--text:#101828;--muted:#667085;--brand:#16A34A;--brand-600:#15803D;--brand-50:#ECFDF3;--red:#DC2626;}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--text);font-size:14px}
+header{background:#0F1A2B;color:#fff;padding:14px 22px;display:flex;align-items:center;gap:14px}
+header a{color:#AAB7C9;text-decoration:none;font-size:13px}
+header a:hover{color:#fff}
+header h1{font-size:17px;margin:0;font-weight:700}
+main{max-width:1050px;margin:22px auto;padding:0 16px}
+.bar{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:10px;flex-wrap:wrap}
+.muted{color:var(--muted)}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 14px;font-weight:600}
+button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+button.primary:hover{background:var(--brand-600)}
+button.danger{color:var(--red)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+.card h3{margin:0 0 2px;font-size:16px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;font-weight:600;background:var(--brand-50);color:var(--brand-600)}
+.pill.off{background:#FEE4E2;color:var(--red)}
+.stats{display:flex;gap:18px;flex-wrap:wrap;margin-top:8px}
+.stats div b{display:block;font-size:17px}
+.stats div span{font-size:12px;color:var(--muted)}
+.overlay{position:fixed;inset:0;background:rgba(16,24,40,.55);display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px;z-index:50}
+.overlay.show{display:flex}
+.modal{background:#fff;border-radius:16px;max-width:620px;width:100%;padding:20px}
+.modal h2{margin:0 0 12px;font-size:18px}
+label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:10px 0 4px}
+input{width:100%;font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:9px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#map{height:280px;border-radius:12px;border:1px solid var(--line);margin-top:6px;background:#eef1f5}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#101828;color:#fff;padding:10px 16px;border-radius:10px;z-index:99;max-width:90%}
+.toast.err{background:var(--red)}
+#login{max-width:340px;margin:60px auto}
+</style>
+</head>
+<body>
+<header><a href="index.html">← Dashboard</a><h1>Teams</h1></header>
+<main id="app"></main>
+
+<div class="overlay" id="ov"><div class="modal">
+  <h2 id="mTitle">New Team</h2>
+  <div class="g2">
+    <div><label>Team name</label><input id="fName" placeholder="e.g. Kidapawan Team"></div>
+    <div><label>Contact person</label><input id="fContact" placeholder="Full name"></div>
+    <div><label>Mobile number (login)</label><input id="fMobile" placeholder="09XXXXXXXXX"></div>
+    <div><label id="pwLabel">Password (min 8)</label><input id="fPass" type="text" placeholder="Password"></div>
+  </div>
+  <label>Pin the Team's location (click the map, search, or type coordinates)</label>
+  <input id="fSearch" placeholder="Search a place, e.g. Kidapawan City">
+  <div id="map"></div>
+  <div class="g2">
+    <div><label>Latitude</label><input id="fLat" inputmode="decimal"></div>
+    <div><label>Longitude</label><input id="fLng" inputmode="decimal"></div>
+  </div>
+  <label>Coverage radius (km). Direct stores inside this circle belong to this Team.</label>
+  <input id="fRad" inputmode="decimal" value="10">
+  <div class="row" style="justify-content:flex-end;margin-top:16px">
+    <button onclick="closeModal()">Cancel</button>
+    <button class="primary" id="saveBtn" onclick="saveTeam()">Save Team</button>
+  </div>
+</div></div>
+
+<script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCHRnRqAWrk4giJEaXw7zd8jyYwgFFLIKA&libraries=places"></script>
+<script>
+const API = "https://api.pasugoarakan.com";
+const TOKEN = (()=>{try{return localStorage.getItem("pasugo_admin_token")}catch(e){return null}})();
+let TEAMS = [], EDIT = null, map = null, marker = null, circle = null;
+
+async function api(path, opt = {}) {
+  const r = await fetch(API + path, {...opt, headers: {"Content-Type":"application/json", Authorization:"Bearer "+TOKEN, ...(opt.headers||{})}});
+  let d = null; try { d = await r.json(); } catch(e) {}
+  if (!r.ok) throw new Error((d && d.message) || "Request failed ("+r.status+")");
+  return d;
+}
+function toast(m, err){ const e=document.createElement("div"); e.className="toast"+(err?" err":""); e.textContent=m; document.body.appendChild(e); setTimeout(()=>e.remove(),3500); }
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+const peso = n => "₱" + Number(n||0).toLocaleString("en-PH",{minimumFractionDigits:2,maximumFractionDigits:2});
+
+async function load() {
+  const app = document.getElementById("app");
+  if (!TOKEN) { app.innerHTML = '<div class="card" id="login"><h3>Please sign in first</h3><p class="muted">Open the admin dashboard, sign in, then come back to this page.</p><a href="index.html"><button class="primary">Go to dashboard</button></a></div>'; return; }
+  try { TEAMS = await api("/api/admin/teams"); }
+  catch(e) { app.innerHTML = '<div class="card"><h3>Could not load Teams</h3><p class="muted">'+esc(e.message)+'</p><p class="muted">If your session expired, sign in again on the dashboard.</p></div>'; return; }
+  render();
+}
+function render() {
+  const app = document.getElementById("app");
+  let h = '<div class="bar"><div><b>'+TEAMS.length+'</b> <span class="muted">team(s). Each Team has its own app and sees only the direct stores inside its area.</span></div><div class="row" style="margin:0"><button onclick="reassign()">Re-check store areas</button><button class="primary" onclick="openModal()">+ New Team</button></div></div>';
+  if (!TEAMS.length) h += '<div class="card muted">No Teams yet. Direct stores are handled by the admin app. Create a Team to hand a town over to a local operator.</div>';
+  TEAMS.forEach(t => {
+    h += '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><h3>'+esc(t.name)+' <span class="pill'+(t.is_active?'':' off')+'">'+(t.is_active?'Active':'Disabled')+'</span></h3>'
+      + '<div class="muted">'+esc(t.contact_name||'')+' · '+esc(t.mobile_number||'')+' · radius '+t.radius_km+' km · '+(t.device_ready?'app connected':'app not signed in yet')+'</div></div>'
+      + '<div class="row" style="margin:0"><button onclick="openModal('+t.id+')">Edit</button><button onclick="resetPw('+t.id+')">Reset password</button><button class="danger" onclick="toggleActive('+t.id+')">'+(t.is_active?'Disable':'Enable')+'</button></div></div>'
+      + '<div class="stats"><div><b>'+t.store_count+'</b><span>stores</span></div><div><b>'+t.active_orders+'</b><span>active orders</span></div><div><b>'+t.delivered_orders+'</b><span>delivered</span></div><div><b>'+peso(t.sales_total)+'</b><span>sales handled</span></div></div>'
+      + (t.store_names.length ? '<div class="muted" style="margin-top:8px">Stores: '+t.store_names.map(esc).join(', ')+'</div>' : '<div class="muted" style="margin-top:8px">No stores inside this area yet.</div>')
+      + '</div>';
+  });
+  app.innerHTML = h;
+}
+function initMap(lat, lng, has) {
+  const el = document.getElementById("map");
+  if (!(window.google && google.maps && google.maps.Map)) { el.innerHTML = '<div class="muted" style="padding:20px">Map not available. Type the latitude and longitude instead.</div>'; return; }
+  const c = {lat: lat, lng: lng};
+  map = new google.maps.Map(el, {center: c, zoom: has ? 12 : 10, streetViewControl:false, mapTypeControl:false, fullscreenControl:false});
+  marker = new google.maps.Marker({map, position: c, draggable: true, visible: has});
+  circle = new google.maps.Circle({map, center: c, radius: 1000*(parseFloat(document.getElementById("fRad").value)||10), strokeColor:"#16A34A", fillColor:"#16A34A", fillOpacity:.12, strokeWeight:2, visible: has});
+  map.addListener("click", e => setPin(e.latLng.lat(), e.latLng.lng()));
+  marker.addListener("dragend", e => setPin(e.latLng.lat(), e.latLng.lng()));
+  try {
+    const ac = new google.maps.places.Autocomplete(document.getElementById("fSearch"), {componentRestrictions:{country:"ph"}});
+    ac.addListener("place_changed", () => { const p = ac.getPlace(); if (p && p.geometry) { setPin(p.geometry.location.lat(), p.geometry.location.lng()); map.setCenter(p.geometry.location); map.setZoom(12); } });
+  } catch(e) {}
+}
+function setPin(lat, lng) {
+  document.getElementById("fLat").value = lat.toFixed(6);
+  document.getElementById("fLng").value = lng.toFixed(6);
+  if (!map) return;
+  const c = {lat, lng};
+  marker.setPosition(c); marker.setVisible(true); circle.setCenter(c); circle.setVisible(true);
+  circle.setRadius(1000*(parseFloat(document.getElementById("fRad").value)||10));
+}
+function openModal(id) {
+  EDIT = id ? TEAMS.find(t => t.id === id) : null;
+  document.getElementById("mTitle").textContent = EDIT ? "Edit Team" : "New Team";
+  document.getElementById("fName").value = EDIT ? EDIT.name : "";
+  document.getElementById("fContact").value = EDIT ? (EDIT.contact_name||"") : "";
+  document.getElementById("fMobile").value = EDIT ? (EDIT.mobile_number||"") : "";
+  document.getElementById("fPass").value = "";
+  document.getElementById("fPass").style.display = EDIT ? "none" : "";
+  document.getElementById("pwLabel").style.display = EDIT ? "none" : "";
+  document.getElementById("fLat").value = EDIT ? EDIT.lat : "";
+  document.getElementById("fLng").value = EDIT ? EDIT.lng : "";
+  document.getElementById("fRad").value = EDIT ? EDIT.radius_km : 10;
+  document.getElementById("fSearch").value = "";
+  document.getElementById("ov").classList.add("show");
+  setTimeout(() => initMap(EDIT ? EDIT.lat : 7.2, EDIT ? EDIT.lng : 125.1, !!EDIT), 50);
+}
+function closeModal(){ document.getElementById("ov").classList.remove("show"); map = null; }
+document.getElementById("fRad").addEventListener("input", () => { if (circle) circle.setRadius(1000*(parseFloat(document.getElementById("fRad").value)||0)); });
+["fLat","fLng"].forEach(i => document.getElementById(i).addEventListener("change", () => {
+  const la = parseFloat(document.getElementById("fLat").value), ln = parseFloat(document.getElementById("fLng").value);
+  if (isFinite(la) && isFinite(ln) && map) { setPin(la, ln); map.setCenter({lat:la,lng:ln}); }
+}));
+async function saveTeam() {
+  const body = {
+    name: document.getElementById("fName").value.trim(),
+    contact_name: document.getElementById("fContact").value.trim(),
+    mobile_number: document.getElementById("fMobile").value.trim(),
+    lat: parseFloat(document.getElementById("fLat").value),
+    lng: parseFloat(document.getElementById("fLng").value),
+    radius_km: parseFloat(document.getElementById("fRad").value),
+  };
+  if (!body.name || !body.contact_name || !body.mobile_number) return toast("Fill in the name, contact person and mobile number.", true);
+  if (!isFinite(body.lat) || !isFinite(body.lng)) return toast("Pin the Team's location on the map.", true);
+  if (!EDIT) { body.password = document.getElementById("fPass").value; if (!body.password || body.password.length < 8) return toast("Password must be at least 8 characters.", true); }
+  const btn = document.getElementById("saveBtn"); btn.disabled = true;
+  try {
+    const r = EDIT ? await api("/api/admin/teams/"+EDIT.id, {method:"PUT", body: JSON.stringify(body)}) : await api("/api/admin/teams", {method:"POST", body: JSON.stringify(body)});
+    toast((EDIT ? "Team updated" : "Team created") + ". " + r.store_count + " store(s) now in its area.");
+    closeModal(); await load();
+  } catch(e) { toast(e.message, true); }
+  btn.disabled = false;
+}
+async function resetPw(id) {
+  const p = prompt("New password for this Team (min 8 characters):");
+  if (!p) return;
+  try { await api("/api/admin/teams/"+id+"/password", {method:"POST", body: JSON.stringify({password:p})}); toast("Password updated."); } catch(e) { toast(e.message, true); }
+}
+async function toggleActive(id) {
+  const t = TEAMS.find(x => x.id === id);
+  if (!confirm(t.is_active ? "Disable "+t.name+"? It will be signed out of orders and its stores go back to the admin." : "Enable "+t.name+"?")) return;
+  try { await api("/api/admin/teams/"+id, {method:"PUT", body: JSON.stringify({is_active: !t.is_active})}); await load(); } catch(e) { toast(e.message, true); }
+}
+async function reassign() {
+  try { const r = await api("/api/admin/teams/reassign-stores", {method:"POST", body:"{}"}); toast(r.stores_assigned + " store(s) moved."); await load(); } catch(e) { toast(e.message, true); }
+}
+load();
+</script>
+</body>
+</html>
