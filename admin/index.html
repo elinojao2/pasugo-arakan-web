@@ -1820,6 +1820,11 @@ td.row-actions{display:table-cell;text-align:right;white-space:nowrap;} td.row-a
       <button class="btn btn-ghost btn-sm" type="button" onclick="dpmAddSize()">+ Add size</button>
       <div class="cell-sub" style="margin-top:6px">With sizes, the Price above is not used. The cheapest size is shown to customers as the “from” price.</div>
     </div>
+    <div class="field"><label>Add-ons <span style="font-weight:400;color:var(--faint)">(optional extras the customer can tick, e.g. Ketchup, Extra cheese; use 0 for free)</span></label>
+      <div id="dpm-addons"></div>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="dpmAddAddon()">+ Add an add-on</button>
+      <div class="cell-sub" style="margin-top:6px">Untick “Available” when you run out: customers stop seeing it.</div>
+    </div>
     <div class="field"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="dpm-combo-on" onchange="dpmComboToggle()"> Offer a Combo meal <span style="font-weight:400;color:var(--faint)">(customer chooses Solo or Combo)</span></label>
       <div id="dpm-combo-box" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--gray-200,#e4e7ec);border-radius:10px">
         <div class="field" style="margin-bottom:10px"><label>Combo extra price (₱)</label><input id="dpm-combo-add" type="number" min="0" step="0.5" placeholder="Added to the price when Combo is chosen"></div>
@@ -2497,7 +2502,7 @@ function renderDirectProducts() {
       <td><div class="prod-cell"><div class="thumb" style="${img ? "background-image:" + cssUrl(img) : ""}">${img ? "" : '<span class="material-symbols-rounded" style="font-size:20px">image</span>'}</div>
         <div><div class="cell-strong">${escapeHtml(p.name)}</div>${p.description ? `<div class="cell-sub">${escapeHtml(p.description.length > 70 ? p.description.slice(0, 70) + "…" : p.description)}</div>` : ""}</div></div></td>
       <td>${escapeHtml(secName(p.menu_category_id))}</td>
-      <td class="cell-strong">${noPrice ? '<span class="cell-sub" style="color:#b45309">No price yet</span>' : (((p.meal_options_raw || {}).sizes || []).length > 1 ? "from " : "") + money(p.price)}${(p.meal_options_raw && ((p.meal_options_raw.sizes || []).length || (p.meal_options_raw.combo || {}).enabled)) ? `<div class="cell-sub">${((p.meal_options_raw.sizes || []).length ? p.meal_options_raw.sizes.length + " sizes" : "")}${((p.meal_options_raw.sizes || []).length && (p.meal_options_raw.combo || {}).enabled ? " · " : "")}${(p.meal_options_raw.combo || {}).enabled ? "Combo" : ""}</div>` : ""}</td>
+      <td class="cell-strong">${noPrice ? '<span class="cell-sub" style="color:#b45309">No price yet</span>' : (((p.meal_options_raw || {}).sizes || []).length > 1 ? "from " : "") + money(p.price)}${(p.meal_options_raw && ((p.meal_options_raw.sizes || []).length || (p.meal_options_raw.addons || []).length || (p.meal_options_raw.combo || {}).enabled)) ? `<div class="cell-sub">${[((p.meal_options_raw.sizes || []).length ? p.meal_options_raw.sizes.length + " sizes" : ""), ((p.meal_options_raw.combo || {}).enabled ? "Combo" : ""), ((p.meal_options_raw.addons || []).length ? p.meal_options_raw.addons.length + " add-ons" : "")].filter(Boolean).join(" · ")}</div>` : ""}</td>
       <td>${p.stock ?? "—"}</td>
       <td><label class="sw"><input type="checkbox" ${on ? "checked" : ""} ${noPrice ? "disabled title=\"Set a price to show this product to customers\"" : ""} onchange="toggleDirectProduct(${p.id}, this.checked)"><i></i></label></td>
       <td class="row-actions">
@@ -2543,12 +2548,13 @@ function openDirectProductModal(id) {
   document.getElementById("dpm-newsec-wrap").style.display = "none"; document.getElementById("dpm-newsec").value = "";
   const mo = (p && p.meal_options_raw) || {};
   DPM_SIZES = (mo.sizes || []).map(s => ({ name: s.name, price: s.price }));
+  DPM_ADDONS = (mo.addons || []).map(a => ({ name: a.name, price: a.price, available: a.available !== false }));
   const cb = mo.combo || {};
   document.getElementById("dpm-combo-on").checked = !!cb.enabled;
   document.getElementById("dpm-combo-add").value = cb.enabled && cb.price_add ? cb.price_add : "";
   DPM_SLOTS = (cb.slots || []).map(s => ({ label: s.label, ids: (s.product_ids || []).map(Number) }));
   DPM_SELF = p ? p.id : null;
-  dpmRenderSizes(); dpmRenderSlots(); dpmComboToggle();
+  dpmRenderSizes(); dpmRenderAddons(); dpmRenderSlots(); dpmComboToggle();
   openModal("modal-direct-product");
 }
 // Size / combo choices on an order line, e.g. "Size: Large · Meal: Combo · Drink: Coke"
@@ -2559,7 +2565,17 @@ function variantLine(i) {
   return parts.length ? `<div class="cell-sub" style="font-weight:400">${parts.join(" · ")}</div>` : "";
 }
 // ---- Sizes and Combo editor (inside the product form) ----
-let DPM_SIZES = [], DPM_SLOTS = [], DPM_SELF = null;
+let DPM_SIZES = [], DPM_SLOTS = [], DPM_ADDONS = [], DPM_SELF = null;
+function dpmAddAddon() { DPM_ADDONS.push({ name: "", price: "0", available: true }); dpmRenderAddons(); }
+function dpmRenderAddons() {
+  document.getElementById("dpm-addons").innerHTML = DPM_ADDONS.map((a, i) => `
+    <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center">
+      <input value="${escapeHtml(a.name)}" maxlength="40" placeholder="Add-on name, e.g. Ketchup" oninput="DPM_ADDONS[${i}].name=this.value" style="flex:1;padding:8px 12px;border:1px solid #D0D5DD;border-radius:8px;min-height:38px">
+      <input value="${escapeHtml(String(a.price))}" type="number" min="0" step="0.5" placeholder="₱ (0 = free)" oninput="DPM_ADDONS[${i}].price=this.value" style="width:110px;padding:8px 12px;border:1px solid #D0D5DD;border-radius:8px;min-height:38px">
+      <label style="display:flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;cursor:pointer"><input type="checkbox" ${a.available ? "checked" : ""} onchange="DPM_ADDONS[${i}].available=this.checked"> Available</label>
+      <button class="btn btn-danger btn-sm" type="button" onclick="DPM_ADDONS.splice(${i},1);dpmRenderAddons()" title="Remove"><span class="material-symbols-rounded" style="font-size:16px">close</span></button>
+    </div>`).join("");
+}
 function dpmAddSize() { DPM_SIZES.push({ name: "", price: "" }); dpmRenderSizes(); }
 function dpmRenderSizes() {
   document.getElementById("dpm-sizes").innerHTML = DPM_SIZES.map((s, i) => `
@@ -2594,6 +2610,9 @@ function dpmCollect() {
   for (const s of sizes) { if (!s.name) throw new Error("Every size needs a name."); if (!isFinite(s.price) || s.price <= 0) throw new Error(`Enter a price for size “${s.name}”.`); }
   const out = {};
   if (sizes.length) out.sizes = sizes;
+  const addons = DPM_ADDONS.map(a => ({ name: String(a.name).trim(), price: parseFloat(a.price === "" ? "0" : a.price), available: !!a.available })).filter(a => a.name || a.price > 0);
+  for (const a of addons) { if (!a.name) throw new Error("Every add-on needs a name."); if (!isFinite(a.price) || a.price < 0) throw new Error(`Enter a valid price for add-on “${a.name}” (0 for free).`); }
+  if (addons.length) out.addons = addons;
   if (document.getElementById("dpm-combo-on").checked) {
     const add = parseFloat(document.getElementById("dpm-combo-add").value || "0");
     if (!isFinite(add) || add < 0) throw new Error("Enter a valid combo extra price.");
